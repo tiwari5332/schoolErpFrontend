@@ -1,4 +1,4 @@
-import { Teacher } from '../../TeacherManagement/Constants';
+import { Teacher } from '../../teacher-management/constants';
 import { Student } from '../../student-management/constant';
 
 export interface AcademicYear {
