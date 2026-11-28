@@ -1,0 +1,157 @@
+import axios, { AxiosInstance, AxiosResponse, AxiosError } from 'axios';
+import { ENV } from '../config/env';
+import useAppStore from '../store';
+import { getStoredAuthToken, clearAuthSession, AUTH_TOKEN_KEY } from '../utils/authStorage';
+
+export { AUTH_TOKEN_KEY };
+
+export const httpClient: AxiosInstance = axios.create({
+  baseURL: ENV.API_BASE_URL,
+  timeout: 10000,
+  headers: {
+    'Content-Type': 'application/json',
+    'Accept': 'application/json',
+  },
+});
+
+/**
+ * Request Interceptor:
+ * Automatically attaches Authorization header and X-Session-Id header.
+ */
+httpClient.interceptors.request.use(
+  (config) => {
+    try {
+      const token = getStoredAuthToken();
+      if (token) {
+        config.headers.set('Authorization', token.startsWith('Bearer ') ? token : `Bearer ${token}`);
+      }
+
+      // Attach selected academic session ID for session-scoped data isolation
+      const selectedSessionId = useAppStore.getState().selectedSessionId;
+      if (selectedSessionId) {
+        config.headers.set('X-Session-Id', selectedSessionId);
+      }
+
+      // Attach tenant slug header for multi-tenant backend resolution
+      if (ENV.TENANT_SLUG) {
+        config.headers.set('x-tenant-slug', ENV.TENANT_SLUG);
+      }
+
+      // Normalize URL if baseURL already ends with /api/v1 to prevent duplicate path segments
+      if (config.baseURL && config.baseURL.endsWith('/api/v1') && config.url) {
+        if (config.url.startsWith('/api/v1/')) {
+          config.url = config.url.slice('/api/v1'.length);
+        } else if (config.url.startsWith('/api/')) {
+          config.url = config.url.slice('/api'.length);
+        }
+      }
+    } catch (e) {
+      console.warn('[httpClient] Error accessing storage for request headers', e);
+    }
+    return config;
+  },
+  (error: AxiosError) => Promise.reject(error)
+);
+
+/**
+ * Response Interceptor:
+ * Handles responses and normalizes error messages across network, timeout, 4xx, and 5xx errors.
+ * Strictly extracts backend error envelope:
+ * {
+ *   "success": false,
+ *   "error": { "code": "DUPLICATE_ENTRY", "message": "A user with this email already exists" },
+ *   "requestId": "req-2a"
+ * }
+ */
+httpClient.interceptors.response.use(
+  (response: AxiosResponse) => {
+    // Check if a 200 OK response indicates application-level error
+    if (
+      response.data &&
+      typeof response.data === 'object' &&
+      response.data.success === false &&
+      response.data.error
+    ) {
+      const errorMsg =
+        typeof response.data.error === 'object'
+          ? response.data.error.message || response.data.error.code || 'Request failed'
+          : String(response.data.error);
+
+      const appError = new Error(errorMsg);
+      (appError as any).status = response.status;
+      (appError as any).response = response;
+      (appError as any).responseData = response.data;
+      (appError as any).error = response.data.error;
+      (appError as any).code = response.data.error?.code;
+      return Promise.reject(appError);
+    }
+    return response;
+  },
+  (error: AxiosError<{ success?: boolean; error?: { code?: string; message?: string } | string; message?: string; [key: string]: any }>) => {
+    let errorMessage = 'An unexpected error occurred. Please try again.';
+
+    if (error.code === 'ECONNABORTED' || error.message.includes('timeout')) {
+      errorMessage = 'Connection timed out. Please check your network and try again.';
+    } else if (error.response) {
+      const status = error.response.status;
+      const data = error.response.data;
+
+      // Extract error message per backend API contract (response?.error?.message)
+      if (data && typeof data === 'object') {
+        if (data.error && typeof data.error === 'object' && data.error.message) {
+          errorMessage = String(data.error.message);
+        } else if (typeof data.error === 'string') {
+          errorMessage = data.error;
+        } else if (typeof data.message === 'string') {
+          errorMessage = data.message;
+        }
+      }
+
+      // Check if current page is an auth route (login/signup)
+      const isAuthRoute =
+        typeof window !== 'undefined' &&
+        (window.location.pathname.includes('/login') ||
+          window.location.pathname.includes('/signup') ||
+          window.location.pathname.includes('/forgot-password') ||
+          window.location.pathname.includes('/reset-password'));
+
+      // Auto-logout on 401 (Unauthorized) or 403 (Forbidden) only for active session routes
+      if ((status === 401 || status === 403) && !isAuthRoute) {
+        console.warn(`[httpClient] Received status ${status}. Clearing session and auto-logging out.`);
+
+        try {
+          useAppStore.getState().clearSession();
+          clearAuthSession();
+        } catch (e) {
+          console.warn('[httpClient] Error clearing auth session on 401/403', e);
+        }
+
+        errorMessage = status === 401
+          ? 'Session expired or unauthorized. Logging out...'
+          : 'Access forbidden (403). Logging out...';
+
+        if (typeof window !== 'undefined') {
+          window.location.href = '/login';
+        }
+      } else if (status === 404 && errorMessage === 'An unexpected error occurred. Please try again.') {
+        errorMessage = 'Requested resource or API endpoint was not found.';
+      } else if (status >= 500 && errorMessage === 'An unexpected error occurred. Please try again.') {
+        errorMessage = 'Server error encountered. Please try again later.';
+      }
+    } else if (error.request) {
+      errorMessage = 'Network failure. Unable to reach the server. Please check your connection.';
+    }
+
+    const enhancedError = new Error(errorMessage);
+    (enhancedError as any).originalError = error;
+    (enhancedError as any).status = error.response?.status;
+    (enhancedError as any).response = error.response;
+    (enhancedError as any).responseData = error.response?.data;
+    (enhancedError as any).error = (error.response?.data as any)?.error;
+    (enhancedError as any).code = (error.response?.data as any)?.error?.code;
+
+    return Promise.reject(enhancedError);
+  }
+);
+
+export default httpClient;
