@@ -52,6 +52,8 @@ export function StudentFeeStructureTab({
   const [planMeta, setPlanMeta] = useState<StudentFeePlanDTO | null>(null);
 
   // Invoice generation inputs
+  const [schoolFeeDueDay, setSchoolFeeDueDay] = useState<number>(10);
+  const [schoolFeeDueSchedule, setSchoolFeeDueSchedule] = useState<string>('10th of every month');
   const [billPeriod, setBillPeriod] = useState<string>(new Date().toISOString().slice(0, 7));
   const [billDueDate, setBillDueDate] = useState<string>(`${new Date().toISOString().slice(0, 7)}-10`);
 
@@ -67,6 +69,13 @@ export function StudentFeeStructureTab({
       ]);
       setCategories(cats);
       setTemplates(tplData?.availableTemplates || []);
+      const dueDay = Number((tplData as any)?.schoolFeeDueDay);
+      if (Number.isFinite(dueDay) && dueDay >= 1 && dueDay <= 28) {
+        setSchoolFeeDueDay(Math.trunc(dueDay));
+      }
+      if ((tplData as any)?.schoolFeeDueSchedule) {
+        setSchoolFeeDueSchedule((tplData as any).schoolFeeDueSchedule);
+      }
       const plan = tplData?.plan;
       if (plan) {
         setPlanMeta(plan);
@@ -88,6 +97,12 @@ export function StudentFeeStructureTab({
   useEffect(() => {
     if (student?.id) loadTemplateData();
   }, [student?.id]);
+
+  useEffect(() => {
+    if (/^\d{4}-\d{2}$/.test(billPeriod)) {
+      setBillDueDate(`${billPeriod}-${String(schoolFeeDueDay).padStart(2, '0')}`);
+    }
+  }, [billPeriod, schoolFeeDueDay]);
 
   const handleSelectTemplate = (tplId: string) => {
     setSelectedTemplateId(tplId);
@@ -454,8 +469,17 @@ export function StudentFeeStructureTab({
                     <Input value={billPeriod} onChange={(e) => setBillPeriod(e.target.value)} className="h-9 w-28 text-xs rounded-xl" />
                   </div>
                   <div className="space-y-1">
-                    <Label className="text-[11px] font-semibold text-slate-600">Due Date</Label>
-                    <Input type="date" value={billDueDate} onChange={(e) => setBillDueDate(e.target.value)} className="h-9 w-36 text-xs rounded-xl" />
+                    <Label className="text-[11px] font-semibold text-slate-600 flex items-center gap-1" title={`Controlled by School Settings (${schoolFeeDueSchedule})`}>
+                      Due Date <Lock className="h-3 w-3 text-slate-400" />
+                    </Label>
+                    <Input
+                      type="date"
+                      value={billDueDate}
+                      disabled
+                      readOnly
+                      title={`Picked from School Settings (${schoolFeeDueSchedule})`}
+                      className="h-9 w-36 text-xs rounded-xl bg-slate-100 text-slate-600 cursor-not-allowed"
+                    />
                   </div>
                   <Button
                     type="button"

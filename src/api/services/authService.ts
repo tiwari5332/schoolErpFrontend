@@ -1,5 +1,4 @@
 import httpClient from '../httpClient';
-import { ENV } from '../../config/env';
 
 /**
  * Login DTOs

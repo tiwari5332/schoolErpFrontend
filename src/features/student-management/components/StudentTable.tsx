@@ -6,7 +6,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "../../../components/ui/avat
 import { Card, CardContent } from "../../../components/ui/card";
 import { Checkbox } from "../../../components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../../components/ui/select";
-import { Eye, Edit, Trash2, ArrowUpDown, Inbox, ShieldCheck, Download, Hash, X } from "lucide-react";
+import { Eye, Edit, Trash2, ArrowUpDown, Inbox, ShieldCheck, Download, X } from "lucide-react";
 import {
   Pagination,
   PaginationContent,
@@ -42,15 +42,15 @@ export function StudentTable({
   const safeStudents = Array.isArray(students) ? students : [];
   const [currentPage, setCurrentPage] = useState(1);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
-  const [sortBy, setSortBy] = useState<'name' | 'rollNo'>('name');
+  const [sortBy, setSortBy] = useState<'name' | 'studentId'>('name');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
   const itemsPerPage = 10;
 
   const sortedStudents = useMemo(() => {
     const copy = [...safeStudents];
     copy.sort((a, b) => {
-      const av = String(sortBy === 'rollNo' ? (a.rollNo || '') : (a.name || '')).toLowerCase();
-      const bv = String(sortBy === 'rollNo' ? (b.rollNo || '') : (b.name || '')).toLowerCase();
+      const av = String(sortBy === 'studentId' ? (a.admissionNo || a.id || '') : (a.name || '')).toLowerCase();
+      const bv = String(sortBy === 'studentId' ? (b.admissionNo || b.id || '') : (b.name || '')).toLowerCase();
       const cmp = av.localeCompare(bv, undefined, { numeric: true });
       return sortDir === 'asc' ? cmp : -cmp;
     });
@@ -63,7 +63,7 @@ export function StudentTable({
   const endIndex = Math.min(startIndex + itemsPerPage, sortedStudents.length);
   const paginatedStudents = sortedStudents.slice(startIndex, endIndex);
 
-  const toggleSort = (col: 'name' | 'rollNo') => {
+  const toggleSort = (col: 'name' | 'studentId') => {
     if (sortBy === col) {
       setSortDir((prev) => (prev === 'asc' ? 'desc' : 'asc'));
     } else {
@@ -147,16 +147,6 @@ export function StudentTable({
         )}
 
         <div className="flex items-center gap-2 ml-auto">
-          {onOpenAutoRoll && (
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={onOpenAutoRoll}
-              className="h-8 text-xs gap-1.5 rounded-xl border-slate-200 text-slate-700 hover:border-indigo-300"
-            >
-              <Hash className="h-3.5 w-3.5 text-indigo-600" /> Auto-Assign Roll Nos
-            </Button>
-          )}
           {onExportSelected && sortedStudents.length > 0 && selectedIds.length === 0 && (
             <Button
               size="sm"
@@ -198,10 +188,10 @@ export function StudentTable({
                 <TableHead className="font-semibold text-xs text-slate-700">
                   <button
                     type="button"
-                    onClick={() => toggleSort('rollNo')}
+                    onClick={() => toggleSort('studentId')}
                     className="flex items-center gap-1.5 cursor-pointer hover:text-indigo-600 transition-colors"
                   >
-                    Roll No.
+                    Student ID
                     <ArrowUpDown className="h-3 w-3 text-slate-400" />
                   </button>
                 </TableHead>
@@ -231,12 +221,10 @@ export function StudentTable({
                   const grade = getStudentValue(student, STUDENT_FIELD_KEYS.GRADE, 'Unassigned');
                   const sectionDisplay = student.section || student.class || 'A';
                   const statusLabel = student.status || 'Active';
-                  const rollNo = getStudentValue(student, STUDENT_FIELD_KEYS.ROLL_NO, '');
                   const fatherName = getStudentValue(student, STUDENT_FIELD_KEYS.FATHER_NAME, '');
                   const guardian = getStudentValue(student, STUDENT_FIELD_KEYS.GUARDIAN, '');
 
                   const initials = name.split(' ').filter(Boolean).map((n: string) => n[0]).join('').toUpperCase() || 'S';
-                  const rollDisplay = rollNo || '—';
                   const fatherDisplay = fatherName || guardian || '—';
 
                   const statusClass =
@@ -284,7 +272,7 @@ export function StudentTable({
                       </TableCell>
                       <TableCell>
                         <span className="text-xs font-mono font-medium text-indigo-700 bg-indigo-50/70 px-2 py-0.5 rounded-lg border border-indigo-100">
-                          {rollDisplay}
+                          {admNo}
                         </span>
                       </TableCell>
                       <TableCell>

@@ -11,7 +11,7 @@ import {
   useCommunicationBalance,
   usePendingActions,
 } from './hooks/useDashboardQueries';
-import { formatPaiseToRupees, formatCurrencyINR } from './utils/dashboardFormatters';
+import { formatCurrencyINR } from './utils/dashboardFormatters';
 import { KpiCard } from './components/KpiCard';
 import { QuickActions } from './components/QuickActions';
 import { MiniCalendarAndEvents } from './components/MiniCalendarAndEvents';

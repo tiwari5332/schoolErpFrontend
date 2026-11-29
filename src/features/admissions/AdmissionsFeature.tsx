@@ -77,7 +77,7 @@ export function AdmissionsFeature() {
       return res.data?.data || res.data;
     },
     onSuccess: (res) => {
-      toast.success(`Student enrolled! Admission No: ${res?.admissionNo || 'Generated'}`);
+      toast.success(`Student enrolled! Student ID: ${res?.admissionNo || 'Generated'}`);
       queryClient.invalidateQueries({ queryKey: ['admissions', 'enquiries'] });
       queryClient.invalidateQueries({ queryKey: queryKeys.students.all });
     },

@@ -292,7 +292,7 @@ export function StudentTcModal({ student, isOpen, onClose }: StudentTcModalProps
 
           <div className="flex justify-between text-xs font-semibold text-slate-800 border-b border-slate-200 pb-2">
             <span>Certificate No: <span className="font-bold text-slate-900">{tcNumber}</span></span>
-            <span>Admission No: <span className="font-bold text-slate-900">{clearance?.admissionNo || student.id}</span></span>
+            <span>Student ID: <span className="font-bold text-slate-900">{clearance?.admissionNo || student.id}</span></span>
             <span>Date of Issue: <span className="font-bold text-slate-900">{issueDate}</span></span>
           </div>
 
@@ -313,7 +313,7 @@ export function StudentTcModal({ student, isOpen, onClose }: StudentTcModalProps
             <div className="text-sm text-slate-800 space-y-4 leading-relaxed py-4">
               <p>
                 This is to certify that <strong className="uppercase">{student.name}</strong>, S/D/W of{' '}
-                <strong>{primaryGuardian}</strong>, bearing Admission No.{' '}
+                <strong>{primaryGuardian}</strong>, bearing Student ID{' '}
                 <strong>{clearance?.admissionNo || student.id}</strong>, is a bonafide student of this institution
                 currently studying in <strong>{displayClass} (Section {displaySection})</strong>.
               </p>

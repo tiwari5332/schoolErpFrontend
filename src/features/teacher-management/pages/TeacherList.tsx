@@ -11,23 +11,16 @@ import {
   AlertTriangle, 
   Trash2, 
   Users, 
-  Clock, 
-  DollarSign, 
-  FileText, 
-  Settings, 
-  LayoutDashboard, 
   TrendingUp, 
   Calendar as CalendarIcon, 
   ArrowRight, 
   UserCheck, 
-  BookOpen, 
   GraduationCap,
   Sparkles
 } from "lucide-react";
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip } from 'recharts';
 import { TeacherDetailView } from "../components/TeacherDetailView";
 import { TeacherForm } from '../components/TeacherForm';
-import { TeacherStats } from '../components/TeacherStats';
 import { TeacherFilters } from '../components/TeacherFilters';
 import { TeacherTable } from '../components/TeacherTable';
 import { TeacherAttendanceTable } from '../components/TeacherAttendanceTable';
@@ -35,7 +28,7 @@ import { SalaryStructureTable } from '../components/SalaryStructureTable';
 import { PayslipManagement } from '../components/PayslipManagement';
 import { EmployeeSettingsPanel } from '../components/EmployeeSettingsPanel';
 import { StaffLeaveManagement } from '../components/StaffLeaveManagement';
-import { Teacher, DEPARTMENTS } from '../constants';
+import { DEPARTMENTS } from '../constants';
 import { useTeacherList } from '../hooks/useTeacherList';
 import { useSessionStore } from '@/store';
 import { exportReport } from '@/core/export/exportService';

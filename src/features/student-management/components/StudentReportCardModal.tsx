@@ -245,7 +245,7 @@ export function StudentReportCardModal({ student, grades, isOpen, onClose }: Stu
             <div>
               <p className="text-[10px] text-slate-500 uppercase font-semibold mb-1">Student Profile</p>
               <h3 className="text-base font-bold text-slate-900">{student.name}</h3>
-              <p className="text-xs text-slate-600">Admission No: {(student as any).admissionNo || student.id}</p>
+              <p className="text-xs text-slate-600">Student ID: {(student as any).admissionNo || student.id}</p>
               <p className="text-xs text-slate-600">Class: {student.grade} (Section {student.class})</p>
             </div>
             <div className="text-right">

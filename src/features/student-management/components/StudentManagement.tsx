@@ -5,7 +5,7 @@ import { Checkbox } from "../../../components/ui/checkbox";
 import { Label } from "../../../components/ui/label";
 import { Input } from "../../../components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../../components/ui/select";
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "../../../components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "../../../components/ui/card";
 import {
   Plus,
   AlertTriangle,
@@ -21,8 +21,7 @@ import {
   ArrowRight,
   GraduationCap,
   Sparkles,
-  ShieldCheck,
-  CheckCircle2
+  ShieldCheck
 } from "lucide-react";
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip } from 'recharts';
 
@@ -269,7 +268,7 @@ export function StudentManagement() {
   };
 
   const handleExportSelected = (rows: Student[]) => {
-    const header = ['Admission No', 'Student Name', 'Class', 'Section', 'Roll No', 'Status', 'Guardian', 'Phone', 'Email', 'Fee Due'];
+    const header = ['Student ID', 'Student Name', 'Class', 'Section', 'Status', 'Guardian', 'Phone', 'Email', 'Fee Due'];
     const csvLines = [
       header.join(','),
       ...rows.map((s) =>
@@ -278,7 +277,6 @@ export function StudentManagement() {
           s.name,
           s.grade,
           s.section || s.class,
-          s.rollNo || '',
           s.status,
           s.guardian || '',
           s.guardianPhone || s.phone || '',
@@ -1046,7 +1044,7 @@ export function StudentManagement() {
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="NAME">Alphabetical (Name)</SelectItem>
-                    <SelectItem value="ADMISSION_NO">Admission No</SelectItem>
+                    <SelectItem value="ADMISSION_NO">Student ID</SelectItem>
                   </SelectContent>
                 </Select>
               </div>

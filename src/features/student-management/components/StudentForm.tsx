@@ -23,7 +23,6 @@ import {
   FileText,
   CheckCircle2,
   FileUp,
-  Camera,
   Sparkles,
   HeartPulse,
   ShieldCheck
@@ -33,7 +32,6 @@ import { STUDENT_FIELD_KEYS, buildStudentPayload } from '../constant/studentKeys
 import { useClassesQuery } from '@/api/queries/useAcademicQuery';
 import { useSessions } from '@/features/academic-sessions/hooks/useSessions';
 import studentService from '@/api/services/studentService';
-import httpClient from '@/api/httpClient';
 
 interface StudentFormProps {
   student?: Student; // If provided, form is in edit mode
@@ -151,18 +149,13 @@ export function StudentForm({ student, onClose, onSave }: StudentFormProps) {
     }
   }, [defaultSessionId, formData.academicYear]);
 
-  // Auto-generate admission number if enabled in Settings & creating new student
+  // Auto-generate Student ID for every new student (School short form + number)
   useEffect(() => {
     if (isEditMode || formData.admissionNumber) return;
-    httpClient
-      .get<any>('/api/settings/preferences')
-      .then((res) => {
-        const prefs = res.data?.data || res.data;
-        if (prefs?.autoGenerateAdmissionNo) {
-          studentService.getNextAdmissionNo().then((no) => {
-            if (no) setFormData((prev) => (prev.admissionNumber ? prev : { ...prev, admissionNumber: no }));
-          }).catch(() => {});
-        }
+    studentService
+      .getNextAdmissionNo()
+      .then((no) => {
+        if (no) setFormData((prev) => (prev.admissionNumber ? prev : { ...prev, admissionNumber: no }));
       })
       .catch(() => {});
   }, [isEditMode]);
@@ -282,7 +275,7 @@ export function StudentForm({ student, onClose, onSave }: StudentFormProps) {
         newErrors.classSection = 'Section is required';
       }
       if (!formData.admissionNumber.trim()) {
-        newErrors.admissionNumber = 'Admission Number is required';
+        newErrors.admissionNumber = 'Student ID is required';
       }
     }
 
@@ -705,20 +698,6 @@ export function StudentForm({ student, onClose, onSave }: StudentFormProps) {
                     {errors.classSection && <p className="text-xs font-medium text-rose-500 mt-1">{errors.classSection}</p>}
                   </div>
 
-                  {/* Roll Number */}
-                  <div className="space-y-1.5">
-                    <Label htmlFor="rollNumber" className="text-xs font-semibold text-slate-700">
-                      Roll Number
-                    </Label>
-                    <Input
-                      id="rollNumber"
-                      placeholder="e.g. 01 (optional — auto-assign available)"
-                      value={formData.rollNumber}
-                      onChange={(e) => handleInputChange('rollNumber', e.target.value)}
-                      className="h-10 text-sm"
-                    />
-                  </div>
-
                   {/* 2nd Language */}
                   <div className="space-y-1.5">
                     <Label htmlFor="secondLanguage" className="text-xs font-semibold text-slate-700">
@@ -739,15 +718,15 @@ export function StudentForm({ student, onClose, onSave }: StudentFormProps) {
                     </Select>
                   </div>
 
-                  {/* Registration Number / Student ID */}
+                  {/* Student ID */}
                   <div className="space-y-1.5">
                     <Label htmlFor="admissionNumber" className="text-xs font-semibold text-slate-700">
-                      Admission / Registration Number <span className="text-rose-500">*</span>
+                      Student ID <span className="text-rose-500">*</span>
                     </Label>
                     <div className="flex gap-2">
                       <Input
                         id="admissionNumber"
-                        placeholder="e.g. ADM-SCH-2026-0001"
+                        placeholder="e.g. SPS-0001"
                         value={formData.admissionNumber}
                         onChange={(e) => handleInputChange('admissionNumber', e.target.value)}
                         className={cn("h-10 text-sm flex-1", errors.admissionNumber && "border-rose-500 focus:ring-rose-500/20")}
@@ -759,7 +738,7 @@ export function StudentForm({ student, onClose, onSave }: StudentFormProps) {
                           disabled={isGeneratingAdmNo}
                           onClick={handleAutoGenerateAdmissionNo}
                           className="h-10 px-3 text-xs shrink-0 gap-1 border-indigo-200 text-indigo-700 hover:bg-indigo-50"
-                          title="Generate next sequential admission number"
+                          title="Generate next sequential Student ID"
                         >
                           <Sparkles className="h-3.5 w-3.5" />
                           Auto

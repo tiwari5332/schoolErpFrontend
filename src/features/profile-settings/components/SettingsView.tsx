@@ -1,15 +1,14 @@
 import React, { useState, useEffect } from 'react';
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+import { Card, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import {
-  Settings, Crown, MessageSquare, Mail, Phone, History,
-  Check, ArrowUpRight, Zap, Shield, Star, CreditCard,
-  Clock, AlertTriangle, Sparkles, ChevronRight, IndianRupee,
-  Send, MessageCircle, Building2, Sliders, Database, Download,
-  CheckCircle2, FileSpreadsheet, RefreshCw, FileText, Trash2, Plus
+  Settings, Crown, Mail, Phone,
+  Check, Shield,
+  Send, Building2, Sliders, Database, Download,
+  CheckCircle2, FileSpreadsheet, FileText, Trash2, Plus
 } from "lucide-react";
 import httpClient from "@/api/httpClient";
 import studentService from "@/api/services/studentService";
@@ -120,11 +119,6 @@ const SMS_PACKAGES: RechargePackage[] = [
   { id: 'sms-premium', name: 'Enterprise Pack', quantity: 10000, pricePerUnit: 0.20, total: 2000 },
 ];
 
-const WHATSAPP_PACKAGES: RechargePackage[] = [
-  { id: 'wa-basic', name: 'Starter Pack', quantity: 500, pricePerUnit: 0.50, total: 250 },
-  { id: 'wa-standard', name: 'Growth Pack', quantity: 2000, pricePerUnit: 0.45, total: 900 },
-];
-
 const DEFAULT_SUBSCRIPTION: CurrentSubscription = {
   planId: 'standard',
   startDate: '',
@@ -140,7 +134,6 @@ const DEFAULT_SUBSCRIPTION: CurrentSubscription = {
 export function SettingsView() {
   const [activeTab, setActiveTab] = useState<'profile' | 'preferences' | 'templates' | 'plan' | 'sms' | 'audit' | 'backup'>('profile');
   const [subscription, setSubscription] = useState<CurrentSubscription>(DEFAULT_SUBSCRIPTION);
-  const [rechargeHistory, setRechargeHistory] = useState<RechargeRecord[]>([]);
 
   // School profile form
   const [schoolProfile, setSchoolProfile] = useState({
@@ -160,6 +153,7 @@ export function SettingsView() {
     minAttendancePct: 75,
     workingDays: '6',
     lateFeePerDay: 20,
+    feeDueDay: 10,
     concessionApprovalThreshold: 5000,
     currencySymbol: '₹',
     emailEnabled: true,
@@ -237,6 +231,7 @@ export function SettingsView() {
           ...prev,
           attendanceCutoff: pref.attendanceCutoffTime || prev.attendanceCutoff,
           workingDays: Array.isArray(pref.workingDays) ? String(pref.workingDays.length) : prev.workingDays,
+          feeDueDay: Number(pref.feeDueDay) >= 1 && Number(pref.feeDueDay) <= 28 ? Number(pref.feeDueDay) : prev.feeDueDay,
           concessionApprovalThreshold: pref.concessionApprovalThresholdPercent ?? prev.concessionApprovalThreshold,
           emailEnabled: pref.emailEnabled !== undefined ? Boolean(pref.emailEnabled) : true,
           smsEnabled: pref.smsEnabled !== undefined ? Boolean(pref.smsEnabled) : false,
@@ -298,6 +293,7 @@ export function SettingsView() {
       await httpClient.put('/api/settings/preferences', {
         attendanceCutoffTime: preferences.attendanceCutoff,
         workingDays: daysCount,
+        feeDueDay: Math.min(28, Math.max(1, Number(preferences.feeDueDay) || 10)),
         concessionApprovalThresholdPercent: Number(preferences.concessionApprovalThreshold) || 10,
         emailEnabled: preferences.emailEnabled,
         smsEnabled: preferences.smsEnabled,
@@ -351,7 +347,7 @@ export function SettingsView() {
       reportKey: 'school_complete_backup',
       columns: [
         { header: 'Student ID', key: 'ID', width: 14 },
-        { header: 'Admission No', key: 'AdmissionNo', width: 16 },
+        { header: 'Student ID', key: 'AdmissionNo', width: 16 },
         { header: 'Student Name', key: 'Name', width: 22 },
         { header: 'Class', key: 'Class', width: 14 },
         { header: 'Section', key: 'Section', width: 10 },
@@ -565,6 +561,26 @@ export function SettingsView() {
                   className="h-10 text-xs rounded-xl"
                 />
                 <span className="text-[11px] text-slate-400">Automatically calculated on fee payments after due date</span>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label className="text-xs font-semibold text-slate-700">Fee Due Date Schedule (Day of Month)</Label>
+                <select
+                  value={preferences.feeDueDay}
+                  onChange={(e) => setPreferences({ ...preferences, feeDueDay: parseInt(e.target.value, 10) || 10 })}
+                  className="w-full h-10 text-xs rounded-xl border border-slate-200 px-3 bg-white"
+                >
+                  {Array.from({ length: 28 }, (_, i) => i + 1).map((d) => {
+                    const mod100 = d % 100;
+                    const suffix = mod100 >= 11 && mod100 <= 13 ? 'th' : d % 10 === 1 ? 'st' : d % 10 === 2 ? 'nd' : d % 10 === 3 ? 'rd' : 'th';
+                    return (
+                      <option key={d} value={d}>
+                        {d}{suffix} of every month
+                      </option>
+                    );
+                  })}
+                </select>
+                <span className="text-[11px] text-slate-400">Global due date schedule applied to all Fee Templates &amp; generated invoices</span>
               </div>
 
               <div className="space-y-1.5">

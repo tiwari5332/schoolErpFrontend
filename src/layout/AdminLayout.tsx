@@ -27,7 +27,6 @@ export function AdminLayout() {
   };
 
   const activeSection = getActiveSection();
-  console.log("AdminLayout activeSection:", activeSection);
 
   // Authentication check
   const authToken = getStoredAuthToken();

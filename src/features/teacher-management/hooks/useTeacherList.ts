@@ -6,7 +6,6 @@ import {
   useUpdateTeacher,
   useDeleteTeacher
 } from '../../../api/queries/useTeachersQuery';
-import { useUIFilters } from '../../../store';
 
 export function useTeacherList() {
   const [searchQuery, setSearchQuery] = useState('');

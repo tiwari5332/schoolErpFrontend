@@ -6,7 +6,6 @@ import {
   PendingActionsResponse,
   FeeTrendResponse,
   CalendarEvent,
-  UpcomingEventsResponse,
   CreateCalendarEventPayload,
   QuickActionItem,
 } from '../../types/dashboard';

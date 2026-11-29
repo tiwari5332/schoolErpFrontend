@@ -94,7 +94,8 @@ export function FeeView() {
   const [structApplicableClassIds, setStructApplicableClassIds] = useState<string[]>([]);
   const [structHeads, setStructHeads] = useState<FeeTemplateHeadDTO[]>([]);
   const [structFrequency, setStructFrequency] = useState<'MONTHLY' | 'QUARTERLY' | 'ANNUALLY' | 'ONE_TIME'>('MONTHLY');
-  const [structDueDate, setStructDueDate] = useState('10th of every month');
+  const [schoolFeeDueDay, setSchoolFeeDueDay] = useState<number>(10);
+  const [schoolFeeDueSchedule, setSchoolFeeDueSchedule] = useState<string>('10th of every month');
   const [structLateFeePerDay, setStructLateFeePerDay] = useState('0');
   const [structAutoGenerate, setStructAutoGenerate] = useState(true);
   const [structGenerateNow, setStructGenerateNow] = useState(false);
@@ -145,7 +146,18 @@ export function FeeView() {
 
   useEffect(() => {
     loadCategoriesAndStructures();
+    feeService.getSchoolFeeSchedule().then(({ feeDueDay, scheduleLabel }) => {
+      setSchoolFeeDueDay(feeDueDay);
+      setSchoolFeeDueSchedule(scheduleLabel);
+      setAssignDueDate(`${assignPeriod}-${String(feeDueDay).padStart(2, '0')}`);
+    }).catch(() => {});
   }, []);
+
+  useEffect(() => {
+    if (/^\d{4}-\d{2}$/.test(assignPeriod)) {
+      setAssignDueDate(`${assignPeriod}-${String(schoolFeeDueDay).padStart(2, '0')}`);
+    }
+  }, [assignPeriod, schoolFeeDueDay]);
 
   const handleOpenLedger = async (record: FeeRecord) => {
     setIsLedgerOpen(true);
@@ -245,7 +257,6 @@ export function FeeView() {
       },
     ]);
     setStructFrequency('MONTHLY');
-    setStructDueDate('10th of every month');
     setStructLateFeePerDay('0');
     setStructAutoGenerate(true);
     setStructGenerateNow(false);
@@ -263,7 +274,6 @@ export function FeeView() {
     setStructApplicableClassIds(appIds);
     setStructHeads(Array.isArray(st.heads) ? st.heads.map((h: any) => ({ ...h })) : []);
     setStructFrequency(st.frequency || 'MONTHLY');
-    setStructDueDate(st.dueDate || '10th of every month');
     setStructLateFeePerDay(String(st.lateFeePerDay || 0));
     setStructAutoGenerate(st.autoGenerateOnAdmission !== false);
     setStructGenerateNow(false);
@@ -296,7 +306,7 @@ export function FeeView() {
       classId: isAll ? 'ALL' : structApplicableClassIds[0],
       applicableClassIds: isAll ? [] : structApplicableClassIds,
       frequency: structFrequency,
-      dueDate: structDueDate.trim() || '10th of every month',
+      dueDate: schoolFeeDueSchedule,
       lateFeePerDay: Number(structLateFeePerDay || 0),
       autoGenerateOnAdmission: structAutoGenerate,
       heads: structHeads.map((h) => ({
@@ -1362,8 +1372,19 @@ export function FeeView() {
                 </Select>
               </div>
               <div>
-                <Label className="text-xs font-semibold">Due Date / Schedule</Label>
-                <Input placeholder="e.g. 2026-12-10 or 10th of every month" value={structDueDate} onChange={(e) => setStructDueDate(e.target.value)} className="h-9 text-xs mt-1" />
+                <Label className="text-xs font-semibold flex items-center gap-1.5">
+                  Due Date / Schedule
+                  <Lock className="h-3 w-3 text-slate-400" />
+                </Label>
+                <Input
+                  value={schoolFeeDueSchedule}
+                  disabled
+                  readOnly
+                  className="h-9 text-xs mt-1 bg-slate-100 text-slate-600 cursor-not-allowed"
+                />
+                <p className="text-[10px] text-slate-500 mt-1">
+                  Controlled by School Settings (Academic &amp; Financial Rules)
+                </p>
               </div>
               <div>
                 <Label className="text-xs font-semibold">Late Fee Penalty (₹/day)</Label>
@@ -1662,8 +1683,20 @@ export function FeeView() {
                 <Input required value={assignPeriod} onChange={(e) => setAssignPeriod(e.target.value)} className="h-9 text-xs mt-1" />
               </div>
               <div>
-                <Label className="text-xs font-semibold">Due Date</Label>
-                <Input type="date" required value={assignDueDate} onChange={(e) => setAssignDueDate(e.target.value)} className="h-9 text-xs mt-1" />
+                <Label className="text-xs font-semibold flex items-center gap-1.5">
+                  Due Date
+                  <Lock className="h-3 w-3 text-slate-400" />
+                </Label>
+                <Input
+                  type="date"
+                  value={assignDueDate}
+                  disabled
+                  readOnly
+                  className="h-9 text-xs mt-1 bg-slate-100 text-slate-600 cursor-not-allowed"
+                />
+                <p className="text-[10px] text-slate-500 mt-1">
+                  Auto-set from School Settings ({schoolFeeDueSchedule})
+                </p>
               </div>
             </div>
             <div className="flex justify-end gap-2 pt-2">

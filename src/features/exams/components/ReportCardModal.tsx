@@ -189,7 +189,7 @@ export function ReportCardModal({ exam, studentId: initialStudentId, isOpen, onC
             <div className="grid grid-cols-2 gap-4 bg-slate-50 p-4 rounded-xl border border-slate-200 text-xs">
               <div className="space-y-1.5">
                 <p><span className="font-bold text-slate-700">Student Name:</span> {reportCard.studentName}</p>
-                <p><span className="font-bold text-slate-700">Admission No:</span> {reportCard.admissionNo}</p>
+                <p><span className="font-bold text-slate-700">Student ID:</span> {reportCard.admissionNo}</p>
               </div>
               <div className="space-y-1.5">
                 <p><span className="font-bold text-slate-700">Roll Number:</span> {reportCard.rollNo || '—'}</p>

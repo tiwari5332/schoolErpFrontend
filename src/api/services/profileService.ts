@@ -95,12 +95,9 @@ export const profileService = {
    */
   async updateProfile(payload: UpdateProfilePayload): Promise<AdminProfileDTO> {
     const endpoints = ['/api/me', '/api/admin/profile', '/api/me/profile'];
-    let updatedData: any = null;
-
     for (const ep of endpoints) {
       try {
-        const res = await httpClient.put(ep, payload);
-        updatedData = extractData(res);
+        await httpClient.put(ep, payload);
         break;
       } catch (err: any) {
         if (err?.response?.status && err.response.status !== 404) {

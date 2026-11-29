@@ -1,10 +1,10 @@
 import React, { useState, useEffect } from 'react';
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Grid, List, Save, RotateCcw, Copy, Sparkles, Filter, CheckSquare, Layers } from "lucide-react";
+import { Grid, List, Save, RotateCcw, Copy, Sparkles } from "lucide-react";
 import { ClassGroup, SetupSubject } from '../Constants';
 
 interface SubjectMappingMatrixProps {

@@ -23,7 +23,6 @@ import { TimingsAndRoomsTab } from '../Components/TimingsAndRoomsTab';
 import { SessionsRolloverTab } from '../Components/SessionsRolloverTab';
 import { SetupReadinessBanner } from '../Components/SetupReadinessBanner';
 import { DeleteImpactModal } from '../Components/DeleteImpactModal';
-import { Department, ClassGroup } from '../Constants';
 
 export function AcademicSetupView() {
   const {

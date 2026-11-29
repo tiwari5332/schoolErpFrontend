@@ -6,8 +6,7 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import {
-  Settings, Clock, CalendarHeart, Save, Plus, Trash2,
+import { Clock, CalendarHeart, Save, Plus, Trash2,
   Pencil, Building2, Briefcase, UserCog, X, Check, CalendarClock
 } from "lucide-react";
 import academicService from '@/api/services/academicService';

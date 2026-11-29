@@ -24,7 +24,6 @@ import {
 } from "@/components/ui/pagination";
 import { Teacher } from '../constants';
 import teacherService, {
-  computeCompensationTotals,
   getStaffCompensation,
   SalaryComponentItem,
   SalaryTemplateDTO,

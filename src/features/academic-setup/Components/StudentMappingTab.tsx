@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
-import { Search, ArrowRight, UserPlus, Users, X, CheckCircle, LayoutTemplate, ArrowLeft, Hash } from "lucide-react";
+import { Search, ArrowRight, UserPlus, Users, CheckCircle, LayoutTemplate, ArrowLeft, Hash } from "lucide-react";
 import { ClassGroup, SetupStudent } from '../Constants';
 
 interface StudentMappingTabProps {

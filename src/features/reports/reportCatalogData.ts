@@ -25,7 +25,7 @@ export const REPORT_CATALOG: ReportDefinition[] = [
     description: 'Comprehensive roster of all enrolled students with admission details, class, guardian, and contact info.',
     icon: 'GraduationCap',
     columns: [
-      { header: 'Admission No', key: 'admissionNo', width: 14 },
+      { header: 'Student ID', key: 'admissionNo', width: 14 },
       { header: 'Student Name', key: 'name', width: 20 },
       { header: 'Class & Section', key: 'classSection', width: 14 },
       { header: 'Roll No', key: 'rollNo', width: 10, align: 'center' },
@@ -64,7 +64,7 @@ export const REPORT_CATALOG: ReportDefinition[] = [
     description: 'Daily and monthly attendance tracking with automated flagging of students below 75% threshold.',
     icon: 'CheckSquare',
     columns: [
-      { header: 'Admission No', key: 'admissionNo', width: 14 },
+      { header: 'Student ID', key: 'admissionNo', width: 14 },
       { header: 'Student Name', key: 'name', width: 20 },
       { header: 'Class', key: 'classSection', width: 12 },
       { header: 'Working Days', key: 'workingDays', type: 'number', width: 14 },
@@ -122,7 +122,7 @@ export const REPORT_CATALOG: ReportDefinition[] = [
     icon: 'CreditCard',
     badge: 'Urgent',
     columns: [
-      { header: 'Admission No', key: 'admissionNo', width: 14 },
+      { header: 'Student ID', key: 'admissionNo', width: 14 },
       { header: 'Student Name', key: 'studentName', width: 20 },
       { header: 'Class', key: 'classSection', width: 12 },
       { header: 'Parent Name', key: 'parentName', width: 18 },

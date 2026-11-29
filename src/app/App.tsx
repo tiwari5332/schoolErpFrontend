@@ -4,7 +4,7 @@ import { QueryProvider } from './providers/QueryProvider';
 import { ErrorBoundary } from './providers/ErrorBoundary';
 import { ToastProvider } from './providers/ToastProvider';
 import { AppRouter } from './router/AppRouter';
-import { LocalStorageSync } from '@/shared/utils/LocalStorageSync';
+import { LocalStorageSync } from '@/services/LocalStorageSync';
 
 LocalStorageSync.init();
 

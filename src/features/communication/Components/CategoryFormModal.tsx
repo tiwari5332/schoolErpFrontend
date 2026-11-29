@@ -5,7 +5,7 @@ import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
-import { Tag, Plus, Check, Sparkles, Palette } from "lucide-react";
+import { Tag, Plus, Check, Palette } from "lucide-react";
 import { EventCategory } from '../Constants';
 
 export interface CategoryFormModalProps {

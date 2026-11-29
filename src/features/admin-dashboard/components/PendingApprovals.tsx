@@ -1,8 +1,5 @@
 import React, { useState } from 'react';
 import {
-  CheckCircle2,
-  XCircle,
-  Clock,
   UserCheck,
   FileText,
   BadgePercent,

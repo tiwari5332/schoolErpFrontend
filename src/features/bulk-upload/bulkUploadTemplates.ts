@@ -66,7 +66,7 @@ export const BULK_CONFIGS: Record<string, EntityUploadConfig> = {
     description: 'Bulk assign annual/term fees, concession discounts, or import payment transaction receipts.',
     icon: 'Wallet',
     fields: [
-      { key: 'admissionNo', label: 'Admission Number', required: true, type: 'string', example: 'ADM-2024-001', description: 'Student identifier' },
+      { key: 'admissionNo', label: 'Student ID', required: true, type: 'string', example: 'SPS-0001', description: 'Student identifier (School short form + number)' },
       { key: 'term', label: 'Fee Term / Quarter', required: true, type: 'string', example: 'Term 1 (2026-27)', description: 'Billing cycle term' },
       { key: 'tuitionFee', label: 'Tuition Fee (₹)', required: true, type: 'number', example: '35000', description: 'Base tuition in rupees' },
       { key: 'transportFee', label: 'Transport Fee (₹)', required: false, type: 'number', example: '8000', description: 'Bus/transport fee' },

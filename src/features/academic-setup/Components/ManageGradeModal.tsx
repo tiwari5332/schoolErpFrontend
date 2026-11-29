@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { LayoutTemplate, Save, AlertCircle, Loader2 } from "lucide-react";
+import { LayoutTemplate, Save, Loader2 } from "lucide-react";
 import { ClassGroup, Department } from '../Constants';
 
 interface ManageGradeModalProps {

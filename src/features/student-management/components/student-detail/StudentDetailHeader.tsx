@@ -83,13 +83,8 @@ export function StudentDetailHeader({ student, onClose, onStatusUpdated }: Stude
               <div className="text-sm text-slate-600 flex flex-wrap gap-x-5 gap-y-1">
                 <div className="flex items-center gap-2">
                   <User className="h-4 w-4 text-slate-400" />
-                  <span>Admission No: <strong className="text-slate-800">{student.admissionNo || student.id}</strong></span>
+                  <span>Student ID: <strong className="text-slate-800">{student.admissionNo || student.id}</strong></span>
                 </div>
-                {student.rollNo && (
-                  <div className="flex items-center gap-1">
-                    <span>Roll No: <strong className="text-slate-800">{student.rollNo}</strong></span>
-                  </div>
-                )}
                 <div className="flex items-center gap-2">
                   <Calendar className="h-4 w-4 text-slate-400" />
                   <span>Admission: {student.admissionDate ? new Date(student.admissionDate).toLocaleDateString() : '—'}</span>

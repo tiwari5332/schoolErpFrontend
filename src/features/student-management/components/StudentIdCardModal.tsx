@@ -171,8 +171,7 @@ export function StudentIdCardModal({ student, isOpen, onClose }: StudentIdCardMo
               </div>
 
               <div className="mt-3 text-left text-[11px] text-slate-600 space-y-1 bg-slate-50 p-2.5 rounded-xl border border-slate-100">
-                <p><span className="font-bold text-slate-700">Roll No:</span> {(student as any).rollNo || (student as any).rollNumber || '—'}</p>
-                <p><span className="font-bold text-slate-700">Admission No:</span> {(student as any).admissionNo || student.id}</p>
+                <p><span className="font-bold text-slate-700">Student ID:</span> {(student as any).admissionNo || student.id}</p>
                 <p><span className="font-bold text-slate-700">Emergency Phone:</span> {student.phone || '—'}</p>
                 <p><span className="font-bold text-slate-700">Guardian:</span> {student.guardian || '—'}</p>
                 <p><span className="font-bold text-slate-700">Blood Group:</span> <span className="font-bold text-rose-700">{(student as any).bloodGroup || '—'}</span></p>

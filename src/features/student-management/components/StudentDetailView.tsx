@@ -212,7 +212,7 @@ export function StudentDetailView({ student, onClose }: StudentDetailViewProps) 
                 <div className="space-y-2">
                   <p className="text-xs font-semibold text-slate-600 uppercase">Academic Progression</p>
                   {enrollments.length === 0 ? (
-                    <p className="text-xs text-slate-500">Current: {fullStudent.className} - Sec {fullStudent.sectionName} (Roll {fullStudent.rollNo || '—'})</p>
+                    <p className="text-xs text-slate-500">Current: {fullStudent.className} - Sec {fullStudent.sectionName} (Student ID: {fullStudent.admissionNo || fullStudent.id})</p>
                   ) : (
                     enrollments.map((enr: any) => (
                       <div key={enr.id} className="flex items-center justify-between p-2.5 rounded-lg bg-slate-50 border border-slate-200 text-xs">

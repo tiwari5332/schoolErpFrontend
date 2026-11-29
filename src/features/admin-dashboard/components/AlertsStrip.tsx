@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { AlertTriangle, Info, Bell, X, ArrowRight } from 'lucide-react';
+import { AlertTriangle, Bell, X, ArrowRight } from 'lucide-react';
 import { CommunicationBalanceResponse, StudentAttendanceSummary, PendingActionsResponse } from '../../../types/dashboard';
 
 interface AlertsStripProps {

@@ -222,12 +222,6 @@ export function TeacherForm({ teacher, onClose, onSave }: TeacherFormProps) {
     setCurrentStep(prev => prev + 1);
   };
 
-  const handlePrevStep = () => {
-    setErrors({});
-    setFormError(null);
-    setCurrentStep(prev => prev - 1);
-  };
-
   const handleStepClick = (targetStep: number) => {
     if (targetStep <= currentStep) {
       setErrors({});

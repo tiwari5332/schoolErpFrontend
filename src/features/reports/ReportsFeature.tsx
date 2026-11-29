@@ -2,7 +2,6 @@ import React, { useState, useMemo } from 'react';
 import {
   FileText,
   Search,
-  Filter,
   GraduationCap,
   Users,
   CheckSquare,
@@ -15,11 +14,8 @@ import {
   ArrowLeft,
   ChevronLeft,
   ChevronRight,
-  TrendingUp,
-  Clock,
-  Sparkles,
 } from 'lucide-react';
-import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
+import { Card, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';

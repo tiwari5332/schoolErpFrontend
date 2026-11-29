@@ -297,16 +297,36 @@ export const feeService = {
 
   async generateStudentFeesFromTemplate(studentId: string, payload: {
     period: string;
-    dueDate: string;
+    dueDate?: string;
     templateId?: string;
   }): Promise<any> {
     const res = await httpClient.post<any>(`/api/fees/students/${encodeURIComponent(studentId)}/generate-from-template`, payload);
     return res.data?.data || res.data;
   },
 
-  async assignStudentFee(studentId: string, payload: { categoryId: string; amount: number; period: string; dueDate: string }): Promise<any> {
+  async assignStudentFee(studentId: string, payload: { categoryId: string; amount: number; period: string; dueDate?: string }): Promise<any> {
     const res = await httpClient.post<any>(`/api/fees/students/${studentId}/assign`, payload);
     return res.data?.data || res.data;
+  },
+
+  async getSchoolFeeSchedule(): Promise<{ feeDueDay: number; scheduleLabel: string }> {
+    let feeDueDay = 10;
+    try {
+      const res = await httpClient.get<any>('/api/settings/preferences');
+      const pref = res.data?.data || res.data;
+      const parsed = Number(pref?.feeDueDay);
+      if (Number.isFinite(parsed) && parsed >= 1 && parsed <= 28) {
+        feeDueDay = Math.trunc(parsed);
+      }
+    } catch {
+      // default 10th of every month
+    }
+    const mod100 = feeDueDay % 100;
+    const suffix = mod100 >= 11 && mod100 <= 13 ? 'th' : feeDueDay % 10 === 1 ? 'st' : feeDueDay % 10 === 2 ? 'nd' : feeDueDay % 10 === 3 ? 'rd' : 'th';
+    return {
+      feeDueDay,
+      scheduleLabel: `${feeDueDay}${suffix} of every month`,
+    };
   },
 
   async getStudentLedger(studentId: string): Promise<StudentLedgerDTO> {

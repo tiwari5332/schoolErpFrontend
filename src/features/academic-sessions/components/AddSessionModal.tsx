@@ -5,7 +5,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Calendar, AlertCircle, Loader2, Copy } from 'lucide-react';
+import { Calendar, AlertCircle, Loader2 } from 'lucide-react';
 import { AcademicSession } from '../../../types/session';
 import { useCreateSession } from '../hooks/useSessions';
 import { suggestSessionName, findOverlappingSession } from '../utils/sessionValidation';

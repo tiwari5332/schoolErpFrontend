@@ -2,15 +2,9 @@ import React from 'react';
 import { Calendar, Users, GraduationCap } from "lucide-react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Button } from "@/components/ui/button";
 
-import { 
-  ScheduleSession, 
-  TimeSlot,
-  Teacher,
-  Subject,
-  ClassSection
-} from '../Constants';
+
+
 import { useScheduleManagement } from '../hooks/useScheduleManagement';
 
 import { ScheduleGrid } from '../Components/ScheduleGrid';

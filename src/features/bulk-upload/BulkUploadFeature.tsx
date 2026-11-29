@@ -4,22 +4,18 @@ import {
   UploadCloud,
   FileSpreadsheet,
   CheckCircle2,
-  AlertTriangle,
-  XCircle,
   Download,
   ArrowRight,
   ArrowLeft,
   RefreshCw,
-  Clock,
   Layers,
   GraduationCap,
   Users,
   Wallet,
   Award,
   Sparkles,
-  Info,
 } from 'lucide-react';
-import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
+import { Card, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';

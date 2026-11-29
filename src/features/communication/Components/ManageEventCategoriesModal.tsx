@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
-import { Tag, Plus, Edit2, Trash2, Check, Sparkles } from "lucide-react";
+import { Tag, Plus, Edit2, Trash2, Check } from "lucide-react";
 import { EventCategory } from '../Constants';
 
 interface ManageEventCategoriesModalProps {
