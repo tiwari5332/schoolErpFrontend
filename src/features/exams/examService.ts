@@ -1,4 +1,6 @@
-import httpClient from '@/api/httpClient';
+import httpClient, { cachedGet } from '@/api/httpClient';
+import { CACHE_TTL } from '@/api/cachePolicy';
+import { syncAfterMutation } from '@/api/crossModuleSync';
 import { Exam, ExamPaper, StudentMarksRecord, StudentReportCard, calculateGrade } from './types';
 
 function mapExamStatusToUi(status?: string, isPublished?: boolean): Exam['status'] {
@@ -50,8 +52,8 @@ function normalizeExamFromApi(raw: any, papers: any[] = [], classesMap: Map<stri
 export const examService = {
   async getExams(): Promise<Exam[]> {
     const [examsRes, classesRes] = await Promise.all([
-      httpClient.get<any>('/api/exams', { params: { pageSize: 100 } }),
-      httpClient.get<any>('/api/academic/classes').catch(() => null),
+      cachedGet<any>('/api/exams', { params: { pageSize: 100 }, ttlMs: CACHE_TTL.VOLATILE_DATA }),
+      cachedGet<any>('/api/academic/classes', { ttlMs: CACHE_TTL.REFERENCE_DATA }).catch(() => null),
     ]);
 
     const classItems = classesRes?.data?.data?.items || classesRes?.data?.items || [];
@@ -64,7 +66,7 @@ export const examService = {
     const hydrated = await Promise.all(
       items.map(async (raw: any) => {
         try {
-          const detailRes = await httpClient.get<any>(`/api/exams/${raw.id}`);
+          const detailRes = await cachedGet<any>(`/api/exams/${raw.id}`, { ttlMs: CACHE_TTL.VOLATILE_DATA });
           const detail = detailRes.data?.data || detailRes.data;
           const papers = Array.isArray(detail?.papers) ? detail.papers : [];
           return normalizeExamFromApi(detail?.exam || raw, papers, classesMap);
@@ -103,11 +105,13 @@ export const examService = {
 
     const res = await httpClient.post<any>('/api/exams', body);
     const data = res.data?.data || res.data;
+    syncAfterMutation('EXAM');
     return normalizeExamFromApi(data?.exam || data, data?.papers || []);
   },
 
   async deleteExam(examId: string): Promise<void> {
     await httpClient.delete(`/api/exams/${examId}`);
+    syncAfterMutation('EXAM');
   },
 
   async getMarksForPaper(

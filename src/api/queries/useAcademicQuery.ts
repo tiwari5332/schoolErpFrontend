@@ -1,6 +1,8 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { queryKeys } from '../queryKeys';
+import { queryKeys, getCacheScopeKey } from '../queryKeys';
+import { CACHE_TTL } from '../queryClient';
 import { academicService } from '../services/academicService';
+import { useAcademicStore } from '@/store';
 import { Department, SetupSubject, GradeScale, WorkingDaysConfig, Classroom, SchoolHouse } from '../../features/academic-setup/Constants';
 
 const EMPTY_ARRAY: any[] = [];
@@ -8,7 +10,12 @@ const EMPTY_ARRAY: any[] = [];
 export function useDepartmentsQuery() {
   const query = useQuery({
     queryKey: queryKeys.academic.departments(),
-    queryFn: () => academicService.getDepartments(),
+    staleTime: CACHE_TTL.REFERENCE_DATA,
+    queryFn: async () => {
+      const data = await academicService.getDepartments();
+      useAcademicStore.getState().setReferenceData({ departments: data }, getCacheScopeKey());
+      return data;
+    },
   });
 
   return {
@@ -22,7 +29,12 @@ export function useDepartmentsQuery() {
 export function useClassesQuery() {
   const query = useQuery({
     queryKey: queryKeys.academic.classes(),
-    queryFn: () => academicService.getClasses(),
+    staleTime: CACHE_TTL.REFERENCE_DATA,
+    queryFn: async () => {
+      const data = await academicService.getClasses();
+      useAcademicStore.getState().setReferenceData({ classes: data }, getCacheScopeKey());
+      return data;
+    },
   });
 
   return {
@@ -36,7 +48,12 @@ export function useClassesQuery() {
 export function useSubjectsQuery() {
   const query = useQuery({
     queryKey: queryKeys.academic.subjects(),
-    queryFn: () => academicService.getSubjects(),
+    staleTime: CACHE_TTL.REFERENCE_DATA,
+    queryFn: async () => {
+      const data = await academicService.getSubjects();
+      useAcademicStore.getState().setReferenceData({ subjects: data }, getCacheScopeKey());
+      return data;
+    },
   });
 
   return {

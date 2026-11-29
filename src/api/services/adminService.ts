@@ -1,4 +1,6 @@
-import httpClient from '../httpClient';
+import httpClient, { cachedGet } from '../httpClient';
+import { CACHE_TTL } from '../cachePolicy';
+import { syncAfterMutation } from '../crossModuleSync';
 
 export interface AdminDTO {
   id: string;
@@ -66,7 +68,7 @@ export const adminService = {
     if (params.roleId) query.roleId = params.roleId;
     if (params.status && params.status !== 'all') query.status = String(params.status).toUpperCase();
 
-    const res = await httpClient.get<any>('/api/users', { params: query });
+    const res = await cachedGet<any>('/api/users', { params: query, ttlMs: CACHE_TTL.LIST_DATA });
     const items = res.data?.data?.items || res.data?.items || res.data?.data || [];
     return Array.isArray(items) ? items.map(normalizeUserToAdmin) : [];
   },
@@ -80,6 +82,7 @@ export const adminService = {
     });
     const data = res.data?.data || res.data;
     const normalized = normalizeUserToAdmin(data?.user || data);
+    syncAfterMutation('ADMIN');
     return { ...normalized, inviteLink: data?.inviteLink };
   },
 
@@ -114,29 +117,32 @@ export const adminService = {
   },
 
   async getRoles(): Promise<RoleDTO[]> {
-    const res = await httpClient.get<any>('/api/roles');
+    const res = await cachedGet<any>('/api/roles', { ttlMs: CACHE_TTL.REFERENCE_DATA });
     const items = res.data?.data?.items || res.data?.items || [];
     return Array.isArray(items) ? items : [];
   },
 
   async getPermissions(): Promise<PermissionGroupDTO[]> {
-    const res = await httpClient.get<any>('/api/permissions');
+    const res = await cachedGet<any>('/api/permissions', { ttlMs: CACHE_TTL.REFERENCE_DATA });
     const groups = res.data?.data?.groups || res.data?.groups || [];
     return Array.isArray(groups) ? groups : [];
   },
 
   async createRole(payload: { name: string; description?: string; permissions: string[] }): Promise<RoleDTO> {
     const res = await httpClient.post<any>('/api/roles', payload);
+    syncAfterMutation('ADMIN');
     return res.data?.data || res.data;
   },
 
   async updateRole(roleId: string, payload: { name?: string; description?: string; permissions: string[] }): Promise<RoleDTO> {
     const res = await httpClient.put<any>(`/api/roles/${roleId}`, payload);
+    syncAfterMutation('ADMIN');
     return res.data?.data || res.data;
   },
 
   async deleteRole(roleId: string): Promise<void> {
     await httpClient.delete(`/api/roles/${roleId}`);
+    syncAfterMutation('ADMIN');
   },
 };
 

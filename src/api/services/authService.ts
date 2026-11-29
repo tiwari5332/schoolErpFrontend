@@ -111,12 +111,35 @@ export interface ResetPasswordRequest {
  * Authentication Service
  * Centralizes authentication and registration endpoint calls.
  */
+const TENANTS_CACHE_KEY = 'edutrio_public_tenants_cache_v1';
+const TENANTS_CACHE_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
+
 export const authService = {
   /**
    * Fetches public list of registered schools/tenants for school selection on login.
+   * Cached in localStorage for 24 hours to avoid redundant requests.
    * Target endpoint: GET /public/tenants (under baseUrl /api/v1)
    */
-  async getPublicTenants(): Promise<TenantSummary[]> {
+  async getPublicTenants(forceRefresh = false): Promise<TenantSummary[]> {
+    let staleItems: TenantSummary[] = [];
+    if (typeof window !== 'undefined' && window.localStorage) {
+      try {
+        const cachedRaw = window.localStorage.getItem(TENANTS_CACHE_KEY);
+        if (cachedRaw) {
+          const parsed = JSON.parse(cachedRaw);
+          if (Array.isArray(parsed?.items) && parsed.items.length > 0) {
+            staleItems = parsed.items;
+            const age = Date.now() - Number(parsed.cachedAt || 0);
+            if (!forceRefresh && age >= 0 && age < TENANTS_CACHE_TTL_MS) {
+              return parsed.items;
+            }
+          }
+        }
+      } catch {
+        // Ignore malformed cache
+      }
+    }
+
     try {
       const response = await httpClient.get<any>('/public/tenants');
       const raw = response.data;
@@ -129,17 +152,29 @@ export const authService = {
         raw;
 
       if (Array.isArray(items)) {
-        return items
+        const normalized = items
           .map((item: any) => ({
             id: String(item.id || item.tenantId || ''),
             name: String(item.name || item.schoolName || item.title || ''),
           }))
           .filter((item) => item.id && item.name);
+
+        if (normalized.length > 0 && typeof window !== 'undefined' && window.localStorage) {
+          try {
+            window.localStorage.setItem(
+              TENANTS_CACHE_KEY,
+              JSON.stringify({ items: normalized, cachedAt: Date.now() }),
+            );
+          } catch {
+            // Ignore storage quota errors
+          }
+        }
+        return normalized;
       }
-      return [];
+      return staleItems;
     } catch (err: any) {
       console.warn('[authService.getPublicTenants] GET /public/tenants error:', err?.message);
-      return [];
+      return staleItems;
     }
   },
 
@@ -238,6 +273,114 @@ export const authService = {
       }
       throw err;
     }
+  },
+
+  // ----------------------------------------------------
+  // ROLE-BASED GOOGLE AUTHENTICATOR 2FA
+  // ----------------------------------------------------
+
+  async getTwoFactorStatus(): Promise<{
+    twoFactorEnabled: boolean;
+    twoFactorPolicy: 'MANDATORY' | 'OPTIONAL';
+    canDisable: boolean;
+    twoFactorEnabledAt: string | null;
+    unusedRecoveryCodesCount: number;
+    hasPendingSetup: boolean;
+  }> {
+    const res = await httpClient.get<any>('/auth/2fa/status');
+    return res.data?.data || res.data;
+  },
+
+  async startTwoFactorEnrollment(): Promise<{
+    qrCodeDataUrl: string;
+    manualEntryKey: string;
+    issuer: string;
+    accountLabel: string;
+  }> {
+    const res = await httpClient.post<any>('/auth/2fa/enroll/start', {});
+    return res.data?.data || res.data;
+  },
+
+  async verifyTwoFactorEnrollment(otp: string): Promise<{
+    enabled: boolean;
+    twoFactorEnabledAt: string;
+    recoveryCodes: string[];
+  }> {
+    const res = await httpClient.post<any>('/auth/2fa/enroll/verify', { otp });
+    return res.data?.data || res.data;
+  },
+
+  async disableTwoFactor(password: string, otp: string): Promise<{ disabled: boolean }> {
+    const res = await httpClient.post<any>('/auth/2fa/disable', { password, otp });
+    return res.data?.data || res.data;
+  },
+
+  async resetStaffTwoFactor(password: string): Promise<{
+    qrCodeDataUrl: string;
+    manualEntryKey: string;
+    issuer: string;
+    accountLabel: string;
+  }> {
+    const res = await httpClient.post<any>('/auth/2fa/reset', { password });
+    return res.data?.data || res.data;
+  },
+
+  async regenerateRecoveryCodes(password: string, otp: string): Promise<{ recoveryCodes: string[] }> {
+    const res = await httpClient.post<any>('/auth/2fa/recovery-codes/regenerate', { password, otp });
+    return res.data?.data || res.data;
+  },
+
+  async startChallengeEnrollment(challengeToken: string): Promise<{
+    qrCodeDataUrl: string;
+    manualEntryKey: string;
+    issuer: string;
+    accountLabel: string;
+  }> {
+    const res = await httpClient.post<any>('/auth/2fa/challenge/enroll/start', { challengeToken });
+    return res.data?.data || res.data;
+  },
+
+  async verifyChallengeEnrollment(challengeToken: string, otp: string): Promise<LoginResponse & { recoveryCodes: string[] }> {
+    const res = await httpClient.post<any>('/auth/2fa/challenge/enroll/verify', { challengeToken, otp });
+    return res.data?.data || res.data;
+  },
+
+  async verifyChallengeOtp(challengeToken: string, otp: string): Promise<LoginResponse> {
+    const res = await httpClient.post<any>('/auth/2fa/challenge/verify-otp', { challengeToken, otp });
+    return res.data?.data || res.data;
+  },
+
+  async verifyChallengeRecoveryCode(challengeToken: string, recoveryCode: string): Promise<LoginResponse> {
+    const res = await httpClient.post<any>('/auth/2fa/challenge/verify-recovery', { challengeToken, recoveryCode });
+    return res.data?.data || res.data;
+  },
+
+  async submitRecoveryRequest(payload: {
+    identifier: string;
+    password: string;
+    tenantSlug?: string;
+    tenantId?: string;
+    reason: string;
+  }): Promise<{ id: string; status: string; action: string; message: string }> {
+    const res = await httpClient.post<any>('/auth/2fa/recovery-requests', payload);
+    return res.data?.data || res.data;
+  },
+
+  async listRecoveryRequests(): Promise<{ items: any[] }> {
+    const res = await httpClient.get<any>('/auth/2fa/recovery-requests');
+    return res.data?.data || res.data;
+  },
+
+  async decideRecoveryRequest(
+    requestId: string,
+    decision: 'APPROVED' | 'REJECTED',
+    reviewNote?: string,
+  ): Promise<{ id: string; status: string; message?: string }> {
+    const res = await httpClient.post<any>(`/auth/2fa/recovery-requests/${encodeURIComponent(requestId)}/decision`, {
+      decision,
+      reviewNote,
+    });
+    return res.data?.data || res.data;
   },
 };
 

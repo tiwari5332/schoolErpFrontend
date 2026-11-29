@@ -12,6 +12,7 @@ import {
 import useAppStore from '@/store';
 import { getApiErrorMessage } from '@/utils/errorUtils';
 import { useDebounce } from '@/shared/hooks/useDebounce';
+import type { AuthChallengeState } from '../components/LoginTwoFactorStep';
 
 export function useLoginForm() {
   const navigate = useNavigate();
@@ -19,6 +20,7 @@ export function useLoginForm() {
 
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+  const [authChallenge, setAuthChallenge] = useState<AuthChallengeState | null>(null);
 
   // Form state including selected tenantId (empty initially if not previously remembered)
   const [formData, setFormData] = useState({
@@ -142,6 +144,31 @@ export function useLoginForm() {
       };
 
       const response = await authService.loginAdmin(loginPayLoad);
+      const payloadData = response?.data || response?.result || response;
+
+      if (payloadData?.requiresTwoFactorSetup && payloadData?.challengeToken) {
+        setAuthChallenge({
+          mode: 'ENROLL_REQUIRED',
+          challengeToken: payloadData.challengeToken,
+          twoFactorPolicy: payloadData.twoFactorPolicy || 'MANDATORY',
+          identifier,
+          tenantSlug: selectedTenantId,
+          rememberMe: formData.rememberMe,
+        });
+        return;
+      }
+
+      if (payloadData?.requiresTwoFactor && payloadData?.challengeToken) {
+        setAuthChallenge({
+          mode: 'LOGIN_OTP',
+          challengeToken: payloadData.challengeToken,
+          twoFactorPolicy: payloadData.twoFactorPolicy || 'OPTIONAL',
+          identifier,
+          tenantSlug: selectedTenantId,
+          rememberMe: formData.rememberMe,
+        });
+        return;
+      }
 
       const token =
         response?.data?.accessToken ||
@@ -186,7 +213,25 @@ export function useLoginForm() {
     }
   };
 
+  const completeTwoFactorLogin = (loginRes: any) => {
+    const token =
+      loginRes?.data?.accessToken ||
+      loginRes?.accessToken ||
+      loginRes?.token ||
+      loginRes?.authToken;
+    const userObj = loginRes?.data?.user || loginRes?.user;
+    if (!token) return;
+    setRememberedCredentials(formData.email.trim(), formData.rememberMe);
+    setRememberedTenantId(formData.tenantId.trim(), formData.rememberMe);
+    setSession(token, userObj, formData.rememberMe);
+    setAuthChallenge(null);
+    navigate(ROUTES.ADMIN_DASHBOARD, { replace: true });
+  };
+
   return {
+    authChallenge,
+    setAuthChallenge,
+    completeTwoFactorLogin,
     formData,
     setFormData,
     errors,

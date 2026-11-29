@@ -1,5 +1,9 @@
 import httpClient from '@/api/httpClient';
+import { CACHE_TTL } from '@/api/cachePolicy';
+import { getCacheScopeKey } from '@/api/queryKeys';
 import { REPORT_CATALOG, ReportDefinition } from './reportCatalogData';
+
+const reportCache = new Map<string, { data: ReportGeneratedData; expiresAt: number }>();
 
 export interface ReportGeneratedData {
   columns: ReportDefinition['columns'];
@@ -19,6 +23,11 @@ export async function fetchReportData(
   filters: Record<string, string>
 ): Promise<ReportGeneratedData> {
   const report = REPORT_CATALOG.find((r) => r.id === reportId) || REPORT_CATALOG[0];
+  const cacheKey = `${getCacheScopeKey()}:${report.key}:${JSON.stringify(filters || {})}`;
+  const cached = reportCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.data;
+  }
   try {
     const res = await httpClient.post<any>(`/api/reports/${report.key}/data`, {
       filters,
@@ -35,12 +44,14 @@ export async function fetchReportData(
       secondaryMetricValue: report.module,
     };
 
-    return {
+    const result: ReportGeneratedData = {
       columns: report.columns,
       rows,
       totals: data?.totals,
       stats,
     };
+    reportCache.set(cacheKey, { data: result, expiresAt: Date.now() + CACHE_TTL.VOLATILE_DATA });
+    return result;
   } catch (e) {
     console.error('[fetchReportData] Failed to run report', e);
     return {

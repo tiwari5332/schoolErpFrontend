@@ -1,4 +1,5 @@
 import httpClient from '../httpClient';
+import { useSchoolStore } from '@/store';
 import {
   AcademicSession,
   CurrentUserResponse,
@@ -283,15 +284,15 @@ export const sessionService = {
    */
   async getCurrentUser(): Promise<CurrentUserResponse> {
     try {
-      const response = await httpClient.get<any>('/me');
-      const data = response.data?.result || response.data?.data || response.data || {};
+      const data: any = (await useSchoolStore.getState().fetchMeOnce()) || {};
+      const userObj = data.user || data;
 
       return {
-        id: String(data.id || data._id || data.userId || 'user_1'),
-        name: data.name || data.fullName || data.adminName || 'Administrator',
-        email: data.email || data.emailAddress,
-        role: data.role || 'Super Admin',
-        selectedSessionId: data.selectedSessionId || data.preferences?.selectedSessionId,
+        id: String(userObj.id || userObj._id || data.userId || 'user_1'),
+        name: userObj.name || userObj.fullName || userObj.adminName || 'Administrator',
+        email: userObj.email || userObj.emailAddress,
+        role: userObj.roleKey || userObj.role || 'Super Admin',
+        selectedSessionId: data.selectedSessionId || data.activeSession?.id || data.preferences?.selectedSessionId,
         preferences: data.preferences,
       };
     } catch (err: any) {

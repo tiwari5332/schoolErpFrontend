@@ -1,4 +1,5 @@
 import httpClient from '../httpClient';
+import { useSchoolStore } from '@/store';
 import studentService from './studentService';
 
 export interface FeeRecordDTO {
@@ -312,8 +313,7 @@ export const feeService = {
   async getSchoolFeeSchedule(): Promise<{ feeDueDay: number; scheduleLabel: string }> {
     let feeDueDay = 10;
     try {
-      const res = await httpClient.get<any>('/api/settings/preferences');
-      const pref = res.data?.data || res.data;
+      const pref = await useSchoolStore.getState().fetchSchoolPreferencesOnce();
       const parsed = Number(pref?.feeDueDay);
       if (Number.isFinite(parsed) && parsed >= 1 && parsed <= 28) {
         feeDueDay = Math.trunc(parsed);

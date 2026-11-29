@@ -1,4 +1,5 @@
-import httpClient from '../httpClient';
+import httpClient, { cachedGet, invalidateHttpCache } from '../httpClient';
+import { CACHE_TTL } from '../cachePolicy';
 
 export type DocumentType = 'FEE_RECEIPT' | 'TRANSFER_CERTIFICATE' | 'REPORT_CARD' | 'ID_CARD';
 export type TemplateStyle = 'CLASSIC' | 'MODERN' | 'MINIMAL';
@@ -22,8 +23,9 @@ export interface DocumentTemplateDTO {
 
 export const documentTemplateService = {
   async getTemplates(docType?: DocumentType): Promise<DocumentTemplateDTO[]> {
-    const res = await httpClient.get<any>('/api/documents/templates', {
+    const res = await cachedGet<any>('/api/documents/templates', {
       params: docType ? { docType } : undefined,
+      ttlMs: CACHE_TTL.SCHOOL_CONFIG,
     });
     return res.data?.data?.items || res.data?.items || [];
   },
@@ -41,11 +43,13 @@ export const documentTemplateService = {
     isDefault?: boolean;
   }): Promise<DocumentTemplateDTO> {
     const res = await httpClient.post<any>('/api/documents/templates', payload);
+    invalidateHttpCache('/api/documents/templates');
     return res.data?.data || res.data;
   },
 
   async activateTemplate(templateId: string): Promise<DocumentTemplateDTO> {
     const res = await httpClient.post<any>(`/api/documents/templates/${templateId}/activate`);
+    invalidateHttpCache('/api/documents/templates');
     return res.data?.data || res.data;
   },
 

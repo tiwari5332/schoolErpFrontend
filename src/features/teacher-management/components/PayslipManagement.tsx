@@ -61,13 +61,11 @@ export function PayslipManagement({ teachers }: PayslipManagementProps) {
   }, [selectedMonth]);
 
   useEffect(() => {
-    httpClient
-      .get<any>('/api/settings/school')
-      .then((res) => {
-        const s = res.data?.data || res.data;
+    import('@/store').then(({ useSchoolStore }) => {
+      useSchoolStore.getState().fetchSchoolProfileOnce().then((s) => {
         if (s?.name) setSchoolName(s.name);
-      })
-      .catch(() => {});
+      }).catch(() => {});
+    });
 
     teacherService
       .getPayrollSchedule()

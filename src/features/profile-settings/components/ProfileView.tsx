@@ -12,7 +12,9 @@ import {
   AlertCircle, RefreshCw, Loader2
 } from "lucide-react";
 import { profileService, AdminProfileDTO } from '@/api/services/profileService';
+import { useSchoolStore } from '@/store';
 import { toast } from '@/components/ui/Toast';
+import { TwoFactorSecurityCard } from './TwoFactorSecurityCard';
 
 export function ProfileView() {
   const queryClient = useQueryClient();
@@ -27,7 +29,8 @@ export function ProfileView() {
   } = useQuery<AdminProfileDTO>({
     queryKey: ['admin-profile'],
     queryFn: () => profileService.getProfile(),
-    staleTime: 5 * 60 * 1000,
+    initialData: () => (useSchoolStore.getState().userProfile as AdminProfileDTO | null) ?? undefined,
+    staleTime: Infinity,
   });
 
   const [isEditing, setIsEditing] = useState(false);
@@ -422,6 +425,8 @@ export function ProfileView() {
           </Button>
         </CardContent>
       </Card>
+
+      <TwoFactorSecurityCard />
     </div>
   );
 }

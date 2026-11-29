@@ -63,13 +63,11 @@ export function StudentReportCardModal({ student, grades, isOpen, onClose }: Stu
       })
       .catch(() => setTemplates([]));
 
-    httpClient
-      .get<any>('/api/settings/school')
-      .then((res) => {
-        const s = res.data?.data || res.data;
+    import('@/store').then(({ useSchoolStore }) => {
+      useSchoolStore.getState().fetchSchoolProfileOnce().then((s) => {
         if (s?.name) setSchoolName(s.name);
-      })
-      .catch(() => {});
+      }).catch(() => {});
+    });
 
     // Always try loading latest published report card from backend if subjects not passed
     if (!grades?.subjects || grades.subjects.length === 0) {

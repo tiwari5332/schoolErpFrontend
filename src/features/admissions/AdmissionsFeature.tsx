@@ -79,7 +79,7 @@ export function AdmissionsFeature() {
     onSuccess: (res) => {
       toast.success(`Student enrolled! Student ID: ${res?.admissionNo || 'Generated'}`);
       queryClient.invalidateQueries({ queryKey: ['admissions', 'enquiries'] });
-      queryClient.invalidateQueries({ queryKey: queryKeys.students.all });
+      import('@/api/crossModuleSync').then(({ syncAfterMutation }) => syncAfterMutation('ADMISSION'));
     },
     onError: (e: any) => toast.error(e?.message || 'Conversion failed'),
   });

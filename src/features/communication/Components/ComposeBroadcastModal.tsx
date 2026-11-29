@@ -44,9 +44,8 @@ export function ComposeBroadcastModal({
 
   React.useEffect(() => {
     if (!isOpen) return;
-    import('@/api/httpClient').then(({ default: httpClient }) => {
-      httpClient.get<any>('/api/settings/school').then((res) => {
-        const s = res.data?.data || res.data;
+    import('@/store').then(({ useSchoolStore }) => {
+      useSchoolStore.getState().fetchSchoolProfileOnce().then((s) => {
         if (s?.name) setSchoolName(s.name);
       }).catch(() => {});
     });

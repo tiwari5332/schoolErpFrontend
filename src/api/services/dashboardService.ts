@@ -1,4 +1,5 @@
-import httpClient from '../httpClient';
+import httpClient, { cachedGet } from '../httpClient';
+import { CACHE_TTL } from '../cachePolicy';
 import {
   DashboardSummaryResponse,
   StaffAttendanceResponse,
@@ -206,7 +207,7 @@ export const dashboardService = {
    */
   async getSummary(): Promise<DashboardSummaryResponse> {
     try {
-      const res = await httpClient.get('/dashboard/summary');
+      const res = await cachedGet('/dashboard/summary', { ttlMs: CACHE_TTL.LIST_DATA });
       const raw = extractData<any>(res);
       return normalizeDashboardSummary(raw);
     } catch (err: any) {

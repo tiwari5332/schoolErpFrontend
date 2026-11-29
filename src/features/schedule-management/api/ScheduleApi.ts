@@ -1,4 +1,6 @@
-import httpClient from '../../../api/httpClient';
+import httpClient, { cachedGet } from '../../../api/httpClient';
+import { CACHE_TTL } from '../../../api/cachePolicy';
+import { syncAfterMutation } from '../../../api/crossModuleSync';
 import {
   TimeSlot,
   Subject,
@@ -23,7 +25,7 @@ export function dayNumberToName(day: number | string): string {
 
 export const ScheduleApi = {
   getTimeSlots: async (): Promise<TimeSlot[]> => {
-    const res = await httpClient.get<any>('/api/timetable/periods');
+    const res = await cachedGet<any>('/api/timetable/periods', { ttlMs: CACHE_TTL.REFERENCE_DATA });
     const items = res.data?.data?.items || res.data?.items || [];
     if (!Array.isArray(items)) return [];
     return items.map((p: any, idx: number) => ({
@@ -37,7 +39,7 @@ export const ScheduleApi = {
   },
 
   getSubjects: async (): Promise<Subject[]> => {
-    const res = await httpClient.get<any>('/api/academic/subjects');
+    const res = await cachedGet<any>('/api/academic/subjects', { ttlMs: CACHE_TTL.REFERENCE_DATA });
     const items = res.data?.data?.items || res.data?.items || [];
     if (!Array.isArray(items)) return [];
     const colors = [
@@ -72,7 +74,7 @@ export const ScheduleApi = {
   },
 
   getClasses: async (): Promise<Array<ClassSection & { parentClassId: string; sectionId: string }>> => {
-    const res = await httpClient.get<any>('/api/academic/classes');
+    const res = await cachedGet<any>('/api/academic/classes', { ttlMs: CACHE_TTL.REFERENCE_DATA });
     const items = res.data?.data?.items || res.data?.items || [];
     if (!Array.isArray(items)) return [];
 
@@ -94,8 +96,9 @@ export const ScheduleApi = {
 
   getSessionsByClass: async (classId: string, sectionId: string): Promise<ScheduleSession[]> => {
     if (!classId || !sectionId) return [];
-    const res = await httpClient.get<any>('/api/timetable/class', {
+    const res = await cachedGet<any>('/api/timetable/class', {
       params: { classId, sectionId },
+      ttlMs: CACHE_TTL.LIST_DATA,
     });
     const entries = res.data?.data?.entries || res.data?.entries || [];
     return Array.isArray(entries)

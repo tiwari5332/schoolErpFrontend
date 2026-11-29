@@ -7,6 +7,9 @@ import {
   setStoredUserInfo,
   clearAuthSession
 } from '../../utils/authStorage';
+import { resetAllDomainStores } from '../domainStores';
+import { queryClient } from '../../api/queryClient';
+import { invalidateHttpCache } from '../../api/httpClient';
 
 export const createAuthSlice: StateCreator<
   AppStoreState,
@@ -28,6 +31,9 @@ export const createAuthSlice: StateCreator<
 
   clearSession: () => {
     clearAuthSession();
+    resetAllDomainStores();
+    invalidateHttpCache();
+    queryClient.clear();
     set({ token: null, user: null, isAuthenticated: false });
   },
 });

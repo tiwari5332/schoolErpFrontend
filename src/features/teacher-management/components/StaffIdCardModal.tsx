@@ -26,13 +26,11 @@ export function StaffIdCardModal({ teacher, isOpen, onClose }: StaffIdCardModalP
   useEffect(() => {
     if (!isOpen) return;
     setRecipientEmail(teacher?.email || '');
-    httpClient
-      .get<any>('/api/settings/school')
-      .then((res) => {
-        const s = res.data?.data || res.data;
+    import('@/store').then(({ useSchoolStore }) => {
+      useSchoolStore.getState().fetchSchoolProfileOnce().then((s) => {
         if (s?.name) setSchoolName(s.name);
-      })
-      .catch(() => {});
+      }).catch(() => {});
+    });
 
     documentTemplateService
       .getTemplates('ID_CARD')

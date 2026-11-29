@@ -40,10 +40,8 @@ export function FeeReceiptModal({ record, isOpen, onClose }: FeeReceiptModalProp
   useEffect(() => {
     if (!isOpen || !record) return;
     setRecipientEmail('');
-    httpClient
-      .get<any>('/api/settings/school')
-      .then((res) => {
-        const s = res.data?.data || res.data;
+    import('@/store').then(({ useSchoolStore }) => {
+      useSchoolStore.getState().fetchSchoolProfileOnce().then((s) => {
         if (s) {
           const addr = s.address
             ? [s.address.line1, s.address.city, s.address.state, s.address.pincode].filter(Boolean).join(', ')
@@ -55,8 +53,8 @@ export function FeeReceiptModal({ record, isOpen, onClose }: FeeReceiptModalProp
             email: s.email || '',
           });
         }
-      })
-      .catch(() => {});
+      }).catch(() => { });
+    });
 
     feeService
       .getStudentLedger(record.studentId)

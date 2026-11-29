@@ -102,6 +102,7 @@ export function TeacherAttendanceTable({ teachers }: TeacherAttendanceTableProps
         date: selectedDate,
         records: [{ staffId: teacher.id, status: mapUiToApi(status) }],
       });
+      import('@/api/crossModuleSync').then(({ syncAfterMutation }) => syncAfterMutation('ATTENDANCE'));
       toast.success(`Marked ${teacher.name} as ${status}`);
     } catch (e: any) {
       if (prev) setAttendanceRecords((p) => ({ ...p, [key]: prev }));

@@ -32,7 +32,8 @@ import { DEPARTMENTS } from '../constants';
 import { useTeacherList } from '../hooks/useTeacherList';
 import { useSessionStore } from '@/store';
 import { exportReport } from '@/core/export/exportService';
-import academicService from '@/api/services/academicService';
+import { useDepartmentsQuery } from '@/api/queries/useAcademicQuery';
+import { DataStateWrapper, TableSkeleton } from '@/components/Loaders';
 import { toast } from '@/components/ui/Toast';
 
 export function TeacherList() {
@@ -69,16 +70,8 @@ export function TeacherList() {
   const activeTeachersCount = teachers.filter(t => String(t.status || '').toLowerCase() === 'active').length;
   const onLeaveTeachersCount = teachers.filter(t => String(t.status || '').toLowerCase().includes('leave')).length;
   const { selectedSession } = useSessionStore();
-  const [backendDeptNames, setBackendDeptNames] = React.useState<string[]>([]);
-  React.useEffect(() => {
-    academicService
-      .getDepartments()
-      .then((list) => {
-        const names = list.map((d) => d.name).filter(Boolean);
-        if (names.length > 0) setBackendDeptNames(names);
-      })
-      .catch(() => {});
-  }, []);
+  const { departments: cachedDepartments } = useDepartmentsQuery();
+  const backendDeptNames = cachedDepartments.map((d: any) => d.name).filter(Boolean);
   const filterDepartments = Array.from(
     new Set([
       ...backendDeptNames,
@@ -517,12 +510,17 @@ export function TeacherList() {
                 departments={filterDepartments}
               />
 
-              <TeacherTable
-                teachers={filteredTeachers}
-                onViewTeacher={handleViewTeacher}
-                onEditTeacher={handleEditClick}
-                onDeleteTeacher={handleDeleteClick}
-              />
+              <DataStateWrapper
+                isLoading={Boolean(isLoading && teachers.length === 0)}
+                skeleton={<TableSkeleton rows={6} columns={6} />}
+              >
+                <TeacherTable
+                  teachers={filteredTeachers}
+                  onViewTeacher={handleViewTeacher}
+                  onEditTeacher={handleEditClick}
+                  onDeleteTeacher={handleDeleteClick}
+                />
+              </DataStateWrapper>
             </>
           )}
 

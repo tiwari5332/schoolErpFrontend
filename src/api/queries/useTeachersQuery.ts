@@ -1,13 +1,21 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { queryKeys } from '../queryKeys';
+import { queryKeys, getCacheScopeKey } from '../queryKeys';
+import { CACHE_TTL } from '../queryClient';
+import { syncAfterMutation } from '../crossModuleSync';
 import { teacherService, TeacherDTO, TeacherFilterParams, CreateTeacherPayload } from '../services/teacherService';
+import { useEmployeeStore } from '@/store';
 
 const EMPTY_ARRAY: TeacherDTO[] = [];
 
 export function useTeachersList(filters: TeacherFilterParams = {}) {
   const query = useQuery({
     queryKey: queryKeys.teachers.list(filters),
-    queryFn: () => teacherService.getTeachers(filters),
+    staleTime: CACHE_TTL.LIST_DATA,
+    queryFn: async () => {
+      const list = await teacherService.getTeachers(filters);
+      useEmployeeStore.getState().setList(list, getCacheScopeKey());
+      return list;
+    },
   });
 
   return {
@@ -22,15 +30,25 @@ export function useTeachersList(filters: TeacherFilterParams = {}) {
 }
 
 export function useTeacherDetail(id: string) {
+  const cached = id ? useEmployeeStore.getState().detailsById[id] : undefined;
   const query = useQuery({
     queryKey: queryKeys.teachers.detail(id),
-    queryFn: () => teacherService.getTeacherById(id),
+    staleTime: CACHE_TTL.LIST_DATA,
+    initialData: cached,
+    queryFn: async () => {
+      const detail = await teacherService.getTeacherById(id);
+      if (detail) {
+        useEmployeeStore.getState().setDetail(detail, getCacheScopeKey());
+      }
+      return detail;
+    },
     enabled: Boolean(id),
   });
 
   return {
     teacher: query.data || null,
     isLoading: query.isLoading,
+    isFetching: query.isFetching,
     isError: query.isError,
     error: query.error ? (query.error as Error).message : null,
   };
@@ -42,8 +60,15 @@ export function useCreateTeacher() {
   return useMutation({
     mutationFn: (newTeacher: CreateTeacherPayload | Omit<TeacherDTO, 'id'>) =>
       teacherService.createTeacher(newTeacher as any),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.teachers.lists() });
+    onSuccess: (created) => {
+      if (created?.id) {
+        useEmployeeStore.getState().upsertEntity(created);
+        queryClient.setQueriesData<TeacherDTO[]>(
+          { queryKey: queryKeys.teachers.lists() },
+          (old) => (Array.isArray(old) ? [created, ...old.filter((t) => t.id !== created.id)] : [created]),
+        );
+      }
+      syncAfterMutation('TEACHER');
     },
   });
 }
@@ -53,8 +78,15 @@ export function useOnboardTeacher() {
 
   return useMutation({
     mutationFn: (payload: CreateTeacherPayload) => teacherService.onboardTeacher(payload),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.teachers.lists() });
+    onSuccess: (created) => {
+      if (created?.id) {
+        useEmployeeStore.getState().upsertEntity(created);
+        queryClient.setQueriesData<TeacherDTO[]>(
+          { queryKey: queryKeys.teachers.lists() },
+          (old) => (Array.isArray(old) ? [created, ...old.filter((t) => t.id !== created.id)] : [created]),
+        );
+      }
+      syncAfterMutation('TEACHER');
     },
   });
 }
@@ -65,9 +97,18 @@ export function useUpdateTeacher() {
   return useMutation({
     mutationFn: ({ id, updates }: { id: string; updates: Partial<TeacherDTO> }) =>
       teacherService.updateTeacher(id, updates),
-    onSuccess: (_data, { id }) => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.teachers.detail(id) });
-      queryClient.invalidateQueries({ queryKey: queryKeys.teachers.lists() });
+    onSuccess: (updated, { id }) => {
+      if (updated?.id) {
+        useEmployeeStore.getState().upsertEntity(updated);
+        queryClient.setQueryData(queryKeys.teachers.detail(id), updated);
+        queryClient.setQueriesData<TeacherDTO[]>(
+          { queryKey: queryKeys.teachers.lists() },
+          (old) => (Array.isArray(old) ? old.map((t) => (t.id === id ? { ...t, ...updated } : t)) : old),
+        );
+      } else {
+        queryClient.invalidateQueries({ queryKey: queryKeys.teachers.detail(id) });
+        queryClient.invalidateQueries({ queryKey: queryKeys.teachers.lists() });
+      }
     },
   });
 }
@@ -77,8 +118,13 @@ export function useDeleteTeacher() {
 
   return useMutation({
     mutationFn: (id: string) => teacherService.deleteTeacher(id),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.teachers.lists() });
+    onSuccess: (_res, id) => {
+      useEmployeeStore.getState().removeEntity(id);
+      queryClient.removeQueries({ queryKey: queryKeys.teachers.detail(id) });
+      queryClient.setQueriesData<TeacherDTO[]>(
+        { queryKey: queryKeys.teachers.lists() },
+        (old) => (Array.isArray(old) ? old.filter((t) => t.id !== id) : old),
+      );
     },
   });
 }

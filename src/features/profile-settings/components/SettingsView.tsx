@@ -11,6 +11,7 @@ import {
   CheckCircle2, FileSpreadsheet, FileText, Trash2, Plus
 } from "lucide-react";
 import httpClient from "@/api/httpClient";
+import { useSchoolStore } from "@/store";
 import studentService from "@/api/services/studentService";
 import teacherService from "@/api/services/teacherService";
 import documentTemplateService, { DocumentTemplateDTO, DocumentType, TemplateStyle } from "@/api/services/documentTemplateService";
@@ -206,8 +207,7 @@ export function SettingsView() {
 
   useEffect(() => {
     loadDocTemplates();
-    httpClient.get<any>('/api/settings/school').then((res) => {
-      const p = res.data?.data || res.data;
+    useSchoolStore.getState().fetchSchoolProfileOnce().then((p) => {
       if (p && p.name) {
         const addr = typeof p.address === 'object' && p.address !== null
           ? [p.address.line1, p.address.city, p.address.state, p.address.pincode].filter(Boolean).join(', ')
@@ -224,8 +224,7 @@ export function SettingsView() {
       }
     }).catch(() => {});
 
-    httpClient.get<any>('/api/settings/preferences').then((res) => {
-      const pref = res.data?.data || res.data;
+    useSchoolStore.getState().fetchSchoolPreferencesOnce().then((pref) => {
       if (pref) {
         setPreferences((prev) => ({
           ...prev,
@@ -270,14 +269,16 @@ export function SettingsView() {
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      await httpClient.put('/api/settings/school', {
+      const profilePayload = {
         name: schoolProfile.name,
         udiseCode: schoolProfile.affiliationNo,
         address: { line1: schoolProfile.address },
         email: schoolProfile.contactEmail,
         phone: schoolProfile.contactPhone,
         brandColor: schoolProfile.brandColor,
-      });
+      };
+      await httpClient.put('/api/settings/school', profilePayload);
+      useSchoolStore.getState().updateSchoolProfileStore(profilePayload);
       setIsSavedToast(true);
       toast.success('School profile saved to database.');
       setTimeout(() => setIsSavedToast(false), 2000);
@@ -290,7 +291,7 @@ export function SettingsView() {
     e.preventDefault();
     try {
       const daysCount = Number(preferences.workingDays) === 5 ? [1, 2, 3, 4, 5] : [1, 2, 3, 4, 5, 6];
-      await httpClient.put('/api/settings/preferences', {
+      const prefPayload = {
         attendanceCutoffTime: preferences.attendanceCutoff,
         workingDays: daysCount,
         feeDueDay: Math.min(28, Math.max(1, Number(preferences.feeDueDay) || 10)),
@@ -298,7 +299,9 @@ export function SettingsView() {
         emailEnabled: preferences.emailEnabled,
         smsEnabled: preferences.smsEnabled,
         whatsappEnabled: preferences.whatsappEnabled,
-      });
+      };
+      await httpClient.put('/api/settings/preferences', prefPayload);
+      useSchoolStore.getState().updateSchoolPreferencesStore(prefPayload);
       setIsSavedToast(true);
       toast.success('School preferences saved to database.');
       setTimeout(() => setIsSavedToast(false), 2000);

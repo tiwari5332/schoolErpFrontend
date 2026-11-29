@@ -1,5 +1,12 @@
 import { QueryClient } from '@tanstack/react-query';
 
+export const CACHE_TTL = {
+  SCHOOL_CONFIG: 15 * 60 * 1000,   // 15 minutes
+  REFERENCE_DATA: 15 * 60 * 1000,  // 15 minutes (classes, sections, subjects, departments)
+  LIST_DATA: 2 * 60 * 1000,        // 2 minutes (employees, students)
+  VOLATILE_DATA: 60 * 1000,        // 60 seconds (attendance, fee transactions, dashboard stats)
+} as const;
+
 /**
  * Production-grade TanStack QueryClient instance.
  * Centralized defaults for stale times, garbage collection, retries, and refetch behavior.

@@ -20,6 +20,7 @@ import { Button } from '@/components/ui/button';
 import { ROUTES } from '@/shared/constants/routes';
 import { useLoginForm } from '../hooks/useLoginForm';
 import { AUTH_TEXT } from '../constants/text';
+import { LoginTwoFactorStep } from './LoginTwoFactorStep';
 
 export function LoginForm() {
   const navigate = useNavigate();
@@ -34,6 +35,9 @@ export function LoginForm() {
     setShowPassword,
     isLoading,
     handleSubmit,
+    authChallenge,
+    setAuthChallenge,
+    completeTwoFactorLogin,
     // Tenant dropdown and debounced search bindings
     filteredTenants,
     selectedTenant,
@@ -59,6 +63,16 @@ export function LoginForm() {
       document.removeEventListener('mousedown', handleClickOutside);
     };
   }, [isTenantDropdownOpen, setIsTenantDropdownOpen]);
+
+  if (authChallenge) {
+    return (
+      <LoginTwoFactorStep
+        challenge={authChallenge}
+        onAuthenticated={completeTwoFactorLogin}
+        onBackToLogin={() => setAuthChallenge(null)}
+      />
+    );
+  }
 
   return (
     <form onSubmit={handleSubmit} className="space-y-4">

@@ -94,6 +94,13 @@ httpClient.interceptors.response.use(
     return response;
   },
   (error: AxiosError<{ success?: boolean; error?: { code?: string; message?: string } | string; message?: string; [key: string]: any }>) => {
+    if (axios.isCancel(error) || error.code === 'ERR_CANCELED') {
+      const cancelErr = new Error('Request cancelled');
+      (cancelErr as any).isCancelled = true;
+      (cancelErr as any).code = 'ERR_CANCELED';
+      return Promise.reject(cancelErr);
+    }
+
     let errorMessage = 'An unexpected error occurred. Please try again.';
 
     if (error.code === 'ECONNABORTED' || error.message.includes('timeout')) {
@@ -159,5 +166,96 @@ httpClient.interceptors.response.use(
     return Promise.reject(enhancedError);
   }
 );
+
+const inFlightGetMap = new Map<string, Promise<AxiosResponse<any>>>();
+const responseCacheMap = new Map<string, { response: AxiosResponse<any>; expiresAt: number }>();
+
+function buildGetCacheKey(url: string, params?: any): string {
+  const s = useAppStore.getState();
+  const tenant = s.user?.schoolId || s.user?.tenantId || ENV.TENANT_SLUG || 'default';
+  const session = s.selectedSessionId || 'current';
+  return `${tenant}:${session}:${url}:${JSON.stringify(params || {})}`;
+}
+
+export function invalidateHttpCache(urlSubstring?: string): void {
+  if (!urlSubstring) {
+    responseCacheMap.clear();
+    return;
+  }
+  for (const key of responseCacheMap.keys()) {
+    if (key.includes(urlSubstring)) {
+      responseCacheMap.delete(key);
+    }
+  }
+}
+
+export function isCancelledError(err: any): boolean {
+  return Boolean(err?.isCancelled || err?.code === 'ERR_CANCELED' || axios.isCancel(err));
+}
+
+export function dedupedGet<T = any>(
+  url: string,
+  config?: import('axios').AxiosRequestConfig,
+): Promise<AxiosResponse<T>> {
+  if (config?.signal) {
+    return httpClient.get<T>(url, config);
+  }
+  const key = buildGetCacheKey(url, config?.params);
+  const existing = inFlightGetMap.get(key);
+  if (existing) return existing as Promise<AxiosResponse<T>>;
+
+  const req = httpClient.get<T>(url, config).finally(() => {
+    inFlightGetMap.delete(key);
+  });
+  inFlightGetMap.set(key, req);
+  return req;
+}
+
+export async function cachedGet<T = any>(
+  url: string,
+  options: {
+    params?: any;
+    ttlMs?: number;
+    forceRefresh?: boolean;
+    signal?: AbortSignal;
+  } = {},
+): Promise<AxiosResponse<T>> {
+  const { params, ttlMs = 60_000, forceRefresh = false, signal } = options;
+  if (signal) {
+    return httpClient.get<T>(url, { params, signal });
+  }
+  const key = buildGetCacheKey(url, params);
+  if (!forceRefresh && ttlMs > 0) {
+    const hit = responseCacheMap.get(key);
+    if (hit && hit.expiresAt > Date.now()) {
+      return hit.response as AxiosResponse<T>;
+    }
+  }
+  const res = await dedupedGet<T>(url, { params });
+  if (ttlMs > 0) {
+    responseCacheMap.set(key, { response: res, expiresAt: Date.now() + ttlMs });
+  }
+  return res;
+}
+
+/**
+ * Multipart file upload with real Axios onUploadProgress and AbortSignal support.
+ */
+export function uploadWithProgress<T = any>(
+  url: string,
+  formData: FormData,
+  onProgress?: (percent: number) => void,
+  signal?: AbortSignal,
+): Promise<AxiosResponse<T>> {
+  return httpClient.post<T>(url, formData, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+    signal,
+    onUploadProgress: (evt) => {
+      if (evt.total && evt.total > 0 && onProgress) {
+        onProgress(Math.round((evt.loaded * 100) / evt.total));
+      }
+    },
+  });
+}
 
 export default httpClient;

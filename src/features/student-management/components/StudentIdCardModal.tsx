@@ -26,13 +26,11 @@ export function StudentIdCardModal({ student, isOpen, onClose }: StudentIdCardMo
   useEffect(() => {
     if (!isOpen) return;
     setRecipientEmail(student?.email || (student as any)?.guardians?.[0]?.email || '');
-    httpClient
-      .get<any>('/api/settings/school')
-      .then((res) => {
-        const s = res.data?.data || res.data;
+    import('@/store').then(({ useSchoolStore }) => {
+      useSchoolStore.getState().fetchSchoolProfileOnce().then((s) => {
         if (s?.name) setSchoolName(s.name);
-      })
-      .catch(() => {});
+      }).catch(() => {});
+    });
 
     documentTemplateService
       .getTemplates('ID_CARD')

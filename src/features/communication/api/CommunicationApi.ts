@@ -1,4 +1,6 @@
-import httpClient from '../../../api/httpClient';
+import httpClient, { cachedGet } from '../../../api/httpClient';
+import { CACHE_TTL } from '../../../api/cachePolicy';
+import { syncAfterMutation } from '../../../api/crossModuleSync';
 import {
   Announcement,
   Meeting,
@@ -65,7 +67,10 @@ export const CommunicationApi = {
   deleteEventCategory: async (_categoryId: string): Promise<boolean> => true,
 
   getAnnouncements: async (): Promise<Announcement[]> => {
-    const res = await httpClient.get<any>('/api/communication/notices', { params: { pageSize: 100 } });
+    const res = await cachedGet<any>('/api/communication/notices', {
+      params: { pageSize: 100 },
+      ttlMs: CACHE_TTL.VOLATILE_DATA,
+    });
     const items = res.data?.data?.items || res.data?.items || [];
     if (!Array.isArray(items)) return [];
     return items.map((item: any) => ({
@@ -88,6 +93,7 @@ export const CommunicationApi = {
       channels: mapChannelsToApi(announcement.channels),
     });
     const item = res.data?.data || res.data;
+    syncAfterMutation('COMMUNICATION');
     return {
       id: String(item.id || Date.now()),
       title: item.title || announcement.title || '',
@@ -160,8 +166,8 @@ export const CommunicationApi = {
 
   getChannelSettings: async (): Promise<ChannelSettings> => {
     try {
-      const res = await httpClient.get<any>('/api/settings/preferences');
-      const pref = res.data?.data || res.data;
+      const { useSchoolStore } = await import('@/store');
+      const pref = await useSchoolStore.getState().fetchSchoolPreferencesOnce();
       return {
         emailEnabled: pref?.emailEnabled !== undefined ? Boolean(pref.emailEnabled) : true,
         smsEnabled: pref?.smsEnabled !== undefined ? Boolean(pref.smsEnabled) : false,

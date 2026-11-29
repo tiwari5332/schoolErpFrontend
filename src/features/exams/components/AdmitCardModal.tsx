@@ -23,21 +23,15 @@ export function AdmitCardModal({ exam, studentId: initialStudentId, isOpen, onCl
 
   useEffect(() => {
     if (!isOpen || !exam) return;
-    httpClient
-      .get<any>('/api/settings/school')
-      .then((res) => {
-        const s = res.data?.data || res.data;
+    import('@/store').then(({ useSchoolStore }) => {
+      const store = useSchoolStore.getState();
+      store.fetchSchoolProfileOnce().then((s) => {
         if (s?.name) setSchoolName(s.name);
-      })
-      .catch(() => {});
-
-    httpClient
-      .get<any>('/api/settings/preferences')
-      .then((res) => {
-        const p = res.data?.data || res.data;
+      }).catch(() => {});
+      store.fetchSchoolPreferencesOnce().then((p) => {
         setBlockOnDues(Boolean(p?.blockAdmitCardOnDues));
-      })
-      .catch(() => {});
+      }).catch(() => {});
+    });
 
     studentService
       .getStudents({ classId: exam.classId || undefined, pageSize: 100 })

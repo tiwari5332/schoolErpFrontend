@@ -38,6 +38,7 @@ import { useAutoAssignRollNumbers, useBulkUpdateStudentStatus } from '@/api/quer
 import { useSessions } from '@/features/academic-sessions/hooks/useSessions';
 import { useNavigate } from 'react-router-dom';
 import studentService from '@/api/services/studentService';
+import { DataStateWrapper, TableSkeleton } from '@/components/Loaders';
 import { toast } from '@/components/ui/Toast';
 
 export function StudentManagement() {
@@ -804,16 +805,21 @@ export function StudentManagement() {
             sessionOptions={liveSessions.map((s) => ({ id: s.id, name: s.name }))}
           />
 
-          <StudentTable
-            students={filteredStudents}
-            onViewStudent={handleViewStudent}
-            onEditStudent={handleEditClick}
-            onDeleteStudent={handleDeleteClick}
-            onBatchIdCards={handleBatchIdCards}
-            onBulkStatusChange={handleBulkStatusChange}
-            onExportSelected={handleExportSelected}
-            onOpenAutoRoll={() => setIsAutoRollOpen(true)}
-          />
+          <DataStateWrapper
+            isLoading={Boolean(isLoading && students.length === 0)}
+            skeleton={<TableSkeleton rows={6} columns={7} />}
+          >
+            <StudentTable
+              students={filteredStudents}
+              onViewStudent={handleViewStudent}
+              onEditStudent={handleEditClick}
+              onDeleteStudent={handleDeleteClick}
+              onBatchIdCards={handleBatchIdCards}
+              onBulkStatusChange={handleBulkStatusChange}
+              onExportSelected={handleExportSelected}
+              onOpenAutoRoll={() => setIsAutoRollOpen(true)}
+            />
+          </DataStateWrapper>
         </div>
       )}
 

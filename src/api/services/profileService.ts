@@ -1,5 +1,5 @@
 import httpClient from '../httpClient';
-import { useAppStore } from '../../store';
+import { useAppStore, useSchoolStore } from '../../store';
 import { LocalStorageSync } from '../../services/LocalStorageSync';
 
 export interface AdminProfileDTO {
@@ -41,6 +41,11 @@ export const profileService = {
    * Fetches current admin user profile
    */
   async getProfile(): Promise<AdminProfileDTO> {
+    const cachedUserProfile = useSchoolStore.getState().userProfile as AdminProfileDTO | null;
+    if (cachedUserProfile && cachedUserProfile.email) {
+      return cachedUserProfile;
+    }
+
     const storedUser = useAppStore.getState().user;
     const localProfile = LocalStorageSync.get<AdminProfileDTO>('edu_trio_admin_profile');
 
@@ -49,43 +54,32 @@ export const profileService = {
       name: storedUser?.name || storedUser?.adminName || localProfile?.name || 'Admin',
       email: storedUser?.email || storedUser?.emailAddress || localProfile?.email || '',
       phone: storedUser?.msisdn || storedUser?.mobileNo || localProfile?.phone || '',
-      role: storedUser?.role || localProfile?.role || 'Admin',
+      role: storedUser?.role || storedUser?.roleName || localProfile?.role || 'Admin',
       schoolName: storedUser?.schoolName || localProfile?.schoolName || '',
       address: storedUser?.address || localProfile?.address || '',
       joinDate: localProfile?.joinDate || '',
     };
 
-    // Try API endpoints in sequence: /api/me, /api/admin/profile, /api/me/profile
-    const endpoints = ['/api/me', '/api/admin/profile', '/api/me/profile'];
-    for (const ep of endpoints) {
-      try {
-        const res = await httpClient.get(ep);
-        const data = extractData(res);
-        if (data && typeof data === 'object') {
-          const userObj = data.user || data.admin || data;
-          const merged: AdminProfileDTO = {
-            id: userObj.id || userObj.adminId || defaultProfile.id,
-            name: userObj.name || userObj.adminName || userObj.fullName || defaultProfile.name,
-            email: userObj.email || userObj.emailAddress || defaultProfile.email,
-            phone: userObj.phone || userObj.msisdn || userObj.mobileNo || defaultProfile.phone,
-            role: userObj.role || defaultProfile.role,
-            schoolName: userObj.schoolName || data.schoolName || defaultProfile.schoolName,
-            address: userObj.address || defaultProfile.address,
-            joinDate: userObj.joinDate || userObj.createdAt || defaultProfile.joinDate,
-            avatar: userObj.avatar || userObj.profileImage || defaultProfile.avatar,
-          };
-          LocalStorageSync.set('edu_trio_admin_profile', merged);
-          return merged;
-        }
-      } catch (err: any) {
-        // If 404, continue to next endpoint; if network/auth error, throw or return merged
-        if (err?.response?.status && err.response.status !== 404) {
-          throw err;
-        }
-      }
+    const meData = await useSchoolStore.getState().fetchMeOnce();
+    if (meData && typeof meData === 'object') {
+      const userObj = meData.user || meData.admin || meData;
+      const merged: AdminProfileDTO = {
+        id: userObj.id || userObj.adminId || defaultProfile.id,
+        name: userObj.name || userObj.adminName || userObj.fullName || defaultProfile.name,
+        email: userObj.email || userObj.emailAddress || defaultProfile.email,
+        phone: userObj.phone || userObj.msisdn || userObj.mobileNo || defaultProfile.phone,
+        role: userObj.roleName || userObj.role || defaultProfile.role,
+        schoolName: userObj.schoolName || meData.tenant?.name || meData.schoolName || defaultProfile.schoolName,
+        address: userObj.address || defaultProfile.address,
+        joinDate: userObj.joinDate || userObj.createdAt || defaultProfile.joinDate,
+        avatar: userObj.avatarUrl || userObj.avatar || userObj.profileImage || defaultProfile.avatar,
+      };
+      useSchoolStore.getState().setUserProfile(merged);
+      LocalStorageSync.set('edu_trio_admin_profile', merged);
+      return merged;
     }
 
-    // Return stored/local profile if endpoints return 404
+    useSchoolStore.getState().setUserProfile(defaultProfile);
     return defaultProfile;
   },
 
@@ -116,6 +110,7 @@ export const profileService = {
     };
 
     // Sync with Zustand and LocalStorage
+    useSchoolStore.getState().setUserProfile(finalProfile);
     LocalStorageSync.set('edu_trio_admin_profile', finalProfile);
     const currentUser = useAppStore.getState().user;
     if (currentUser) {

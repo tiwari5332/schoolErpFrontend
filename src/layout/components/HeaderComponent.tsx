@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
-import useAppStore from "@/store";
+import useAppStore, { useSchoolStore } from "@/store";
 import httpClient from "@/api/httpClient";
 import {
   DropdownMenu,
@@ -98,20 +98,16 @@ export function DashboardHeader() {
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [dynamicResults, setDynamicResults] = useState<Array<{ title: string; category: string; path: string; icon: any }>>([]);
-  const [schoolName, setSchoolName] = useState("");
+  const storeSchoolName = useAppStore((s) => s.user?.schoolName) || '';
+  const cachedSchoolName = useSchoolStore((s) => s.profile?.name) || '';
+  const schoolName = cachedSchoolName || storeSchoolName;
 
   const savedProfile = LocalStorageSync.get<{ name?: string }>("edu_trio_admin_profile");
   const profileName = user?.name || savedProfile?.name || "Admin";
   const roleLabel = user?.roleName || user?.role || "Administrator";
 
   useEffect(() => {
-    httpClient
-      .get<any>("/api/settings/school")
-      .then((res) => {
-        const s = res.data?.data || res.data;
-        if (s?.name) setSchoolName(s.name);
-      })
-      .catch(() => {});
+    useSchoolStore.getState().fetchSchoolProfileOnce().catch(() => {});
 
     httpClient
       .get<any>("/api/notifications", { params: { pageSize: 20 } })

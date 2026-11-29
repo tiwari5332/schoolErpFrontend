@@ -36,6 +36,7 @@ import { FeeStats } from './FeeStats';
 import { FeeFilters } from './FeeFilters';
 import { FeeTable } from './FeeTable';
 import { FeePaymentForm } from './FeePaymentForm';
+import { TableSkeleton } from '@/components/Loaders';
 import { FeeReceiptModal } from './FeeReceiptModal';
 import feeService, { FeeCategoryDTO, FeeTemplateHeadDTO, StudentLedgerDTO } from '../../../api/services/feeService';
 import { useClassesQuery } from '../../../api/queries/useAcademicQuery';
@@ -861,9 +862,7 @@ export function FeeView() {
           />
 
           {isLoading ? (
-            <div className="flex justify-center items-center h-64">
-              <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-emerald-600" />
-            </div>
+            <TableSkeleton rows={6} columns={7} />
           ) : (
             <FeeTable
               records={filteredRecords}

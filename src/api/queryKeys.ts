@@ -4,6 +4,15 @@
  * and provide predictable invalidation scope across all application modules.
  */
 
+import useAppStore from '@/store';
+
+export function getCacheScopeKey(): string {
+  const s = useAppStore.getState();
+  const tenantId = s.user?.schoolId || s.user?.tenantId || 'default';
+  const sessionId = s.selectedSessionId || 'current';
+  return `${tenantId}:${sessionId}`;
+}
+
 export const queryKeys = {
   // Authentication & Session
   auth: {
@@ -50,41 +59,41 @@ export const queryKeys = {
   // Student Management Domain
   students: {
     all: ['students'] as const,
-    lists: () => [...queryKeys.students.all, 'list'] as const,
+    lists: () => [...queryKeys.students.all, 'list', getCacheScopeKey()] as const,
     list: (filters: Record<string, any> = {}) => [...queryKeys.students.lists(), { filters }] as const,
-    details: () => [...queryKeys.students.all, 'detail'] as const,
+    details: () => [...queryKeys.students.all, 'detail', getCacheScopeKey()] as const,
     detail: (id: string) => [...queryKeys.students.details(), id] as const,
   },
 
   // Teacher Management Domain
   teachers: {
     all: ['teachers'] as const,
-    lists: () => [...queryKeys.teachers.all, 'list'] as const,
+    lists: () => [...queryKeys.teachers.all, 'list', getCacheScopeKey()] as const,
     list: (filters: Record<string, any> = {}) => [...queryKeys.teachers.lists(), { filters }] as const,
-    detail: (id: string) => [...queryKeys.teachers.all, 'detail', id] as const,
+    detail: (id: string) => [...queryKeys.teachers.all, 'detail', getCacheScopeKey(), id] as const,
   },
 
   // Academic Setup & Hierarchy
   academic: {
     all: ['academic'] as const,
-    departments: () => [...queryKeys.academic.all, 'departments'] as const,
-    classes: () => [...queryKeys.academic.all, 'classes'] as const,
-    sections: () => [...queryKeys.academic.all, 'sections'] as const,
-    subjects: () => [...queryKeys.academic.all, 'subjects'] as const,
-    gradeScales: () => [...queryKeys.academic.all, 'gradeScales'] as const,
-    periods: () => [...queryKeys.academic.all, 'periods'] as const,
-    rooms: () => [...queryKeys.academic.all, 'rooms'] as const,
-    houses: () => [...queryKeys.academic.all, 'houses'] as const,
-    subjectMappings: () => [...queryKeys.academic.all, 'subjectMappings'] as const,
-    classSubjects: (classId: string) => [...queryKeys.academic.all, 'classSubjects', classId] as const,
-    mappings: () => [...queryKeys.academic.all, 'mappings'] as const,
+    departments: () => [...queryKeys.academic.all, 'departments', getCacheScopeKey()] as const,
+    classes: () => [...queryKeys.academic.all, 'classes', getCacheScopeKey()] as const,
+    sections: () => [...queryKeys.academic.all, 'sections', getCacheScopeKey()] as const,
+    subjects: () => [...queryKeys.academic.all, 'subjects', getCacheScopeKey()] as const,
+    gradeScales: () => [...queryKeys.academic.all, 'gradeScales', getCacheScopeKey()] as const,
+    periods: () => [...queryKeys.academic.all, 'periods', getCacheScopeKey()] as const,
+    rooms: () => [...queryKeys.academic.all, 'rooms', getCacheScopeKey()] as const,
+    houses: () => [...queryKeys.academic.all, 'houses', getCacheScopeKey()] as const,
+    subjectMappings: () => [...queryKeys.academic.all, 'subjectMappings', getCacheScopeKey()] as const,
+    classSubjects: (classId: string) => [...queryKeys.academic.all, 'classSubjects', getCacheScopeKey(), classId] as const,
+    mappings: () => [...queryKeys.academic.all, 'mappings', getCacheScopeKey()] as const,
   },
 
   // Fee Management Domain
   fees: {
     all: ['fees'] as const,
-    lists: () => [...queryKeys.fees.all, 'list'] as const,
-    summary: () => [...queryKeys.fees.all, 'summary'] as const,
+    lists: () => [...queryKeys.fees.all, 'list', getCacheScopeKey()] as const,
+    summary: () => [...queryKeys.fees.all, 'summary', getCacheScopeKey()] as const,
   },
 } as const;
 

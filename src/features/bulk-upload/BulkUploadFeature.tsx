@@ -267,8 +267,8 @@ export function BulkUploadFeature() {
         failed: Math.max(0, parsedRows.length - rowsCommitted),
       });
 
-      await queryClient.invalidateQueries({ queryKey: queryKeys.students.all });
-      await queryClient.invalidateQueries({ queryKey: queryKeys.teachers.all });
+      const { syncAfterMutation } = await import('@/api/crossModuleSync');
+      syncAfterMutation('BULK_IMPORT');
       await loadImportHistory();
       toast.success(`Imported ${rowsCommitted} records into database!`);
       setStep(4);
