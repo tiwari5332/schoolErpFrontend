@@ -1,13 +1,19 @@
 export interface Student {
   id: string;
+  admissionNo?: string;
   name: string;
   email: string;
   grade: string;
   class: string;
+  classId?: string;
   section?: string;
+  sectionId?: string;
+  sessionId?: string;
   batchCode?: string;
   rollNo?: string;
+  rollNumber?: string;
   fatherName?: string;
+  motherName?: string;
   phone: string;
   address: string;
   status: string;
@@ -15,8 +21,13 @@ export interface Student {
   guardian: string;
   avatar: string;
   feeStatus: 'Paid' | 'Pending' | 'Overdue';
+  feeDue?: number;
+  attendancePercent?: number;
   isPromoted?: boolean;
   isBlocked?: boolean;
+  medical?: Record<string, any>;
+  extendedProfile?: Record<string, any>;
+  [key: string]: any;
 }
 
 export const GRADES = [

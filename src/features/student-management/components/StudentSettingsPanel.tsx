@@ -6,6 +6,7 @@ import { Label } from "../../../components/ui/label";
 import { Badge } from "../../../components/ui/badge";
 import { Settings, Percent, Clock, Save, Plus, Trash2 } from "lucide-react";
 import academicService from '@/api/services/academicService';
+import httpClient from '@/api/httpClient';
 import { toast } from '@/components/ui/Toast';
 
 interface GradingScale {
@@ -75,6 +76,20 @@ export function StudentSettingsPanel() {
         }
       })
       .catch(() => {});
+
+    httpClient
+      .get<any>('/api/settings/preferences')
+      .then((res) => {
+        const prefs = res.data?.data || res.data;
+        if (prefs?.studentAttendancePolicy) {
+          setAttendancePolicy({
+            minRequired: String(prefs.studentAttendancePolicy.minRequired ?? 75),
+            alertThreshold: String(prefs.studentAttendancePolicy.alertThreshold ?? 80),
+            lateMarksHalfDay: String(prefs.studentAttendancePolicy.lateMarksHalfDay ?? 3),
+          });
+        }
+      })
+      .catch(() => {});
   }, []);
 
   const persistScaleBands = async (nextScales: GradingScale[]) => {
@@ -123,12 +138,19 @@ export function StudentSettingsPanel() {
     void persistScaleBands(updated);
   };
 
-  const handleSaveAttendancePolicy = () => {
+  const handleSaveAttendancePolicy = async () => {
     try {
       localStorage.setItem(ATTENDANCE_POLICY_KEY, JSON.stringify(attendancePolicy));
+      await httpClient.put('/api/settings/preferences', {
+        studentAttendancePolicy: {
+          minRequired: Number(attendancePolicy.minRequired || 75),
+          alertThreshold: Number(attendancePolicy.alertThreshold || 80),
+          lateMarksHalfDay: Number(attendancePolicy.lateMarksHalfDay || 3),
+        },
+      });
       toast.success('Attendance policies saved successfully.');
     } catch {
-      toast.error('Failed to persist attendance policies');
+      toast.error('Failed to save attendance policies to server.');
     }
   };
 

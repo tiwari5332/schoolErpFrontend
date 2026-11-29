@@ -37,13 +37,19 @@ httpClient.interceptors.request.use(
         config.headers.set('x-tenant-slug', ENV.TENANT_SLUG);
       }
 
-      // Normalize URL if baseURL already ends with /api/v1 to prevent duplicate path segments
-      if (config.baseURL && config.baseURL.endsWith('/api/v1') && config.url) {
-        if (config.url.startsWith('/api/v1/')) {
-          config.url = config.url.slice('/api/v1'.length);
-        } else if (config.url.startsWith('/api/')) {
-          config.url = config.url.slice('/api'.length);
+      // Normalize URL so every relative request hits <origin>/api/v1/<path> without duplicate prefixes
+      if (config.url && !/^https?:\/\//i.test(config.url)) {
+        let normalizedUrl = config.url.startsWith('/') ? config.url : `/${config.url}`;
+        if (normalizedUrl.startsWith('/api/v1/')) {
+          normalizedUrl = normalizedUrl.slice('/api/v1'.length);
+        } else if (normalizedUrl === '/api/v1') {
+          normalizedUrl = '/';
+        } else if (normalizedUrl.startsWith('/api/')) {
+          normalizedUrl = normalizedUrl.slice('/api'.length);
         }
+
+        const base = (config.baseURL || ENV.API_BASE_URL || '').replace(/\/+$/, '');
+        config.url = base.endsWith('/api/v1') ? normalizedUrl : `/api/v1${normalizedUrl}`;
       }
     } catch (e) {
       console.warn('[httpClient] Error accessing storage for request headers', e);

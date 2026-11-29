@@ -7,7 +7,6 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { 
   Download, 
-  Calendar, 
   UserPlus, 
   AlertTriangle, 
   Trash2, 
@@ -35,11 +34,12 @@ import { TeacherAttendanceTable } from '../components/TeacherAttendanceTable';
 import { SalaryStructureTable } from '../components/SalaryStructureTable';
 import { PayslipManagement } from '../components/PayslipManagement';
 import { EmployeeSettingsPanel } from '../components/EmployeeSettingsPanel';
-import { EmployeeCalendar } from '../components/EmployeeCalendar';
+import { StaffLeaveManagement } from '../components/StaffLeaveManagement';
 import { Teacher, DEPARTMENTS } from '../constants';
 import { useTeacherList } from '../hooks/useTeacherList';
 import { useSessionStore } from '@/store';
 import { exportReport } from '@/core/export/exportService';
+import academicService from '@/api/services/academicService';
 import { toast } from '@/components/ui/Toast';
 
 export function TeacherList() {
@@ -76,8 +76,24 @@ export function TeacherList() {
   const activeTeachersCount = teachers.filter(t => String(t.status || '').toLowerCase() === 'active').length;
   const onLeaveTeachersCount = teachers.filter(t => String(t.status || '').toLowerCase().includes('leave')).length;
   const { selectedSession } = useSessionStore();
-  const uniqueDepts = Array.from(new Set(teachers.map(t => t.department).filter(Boolean)));
-  const departmentsCount = uniqueDepts.length || DEPARTMENTS.length;
+  const [backendDeptNames, setBackendDeptNames] = React.useState<string[]>([]);
+  React.useEffect(() => {
+    academicService
+      .getDepartments()
+      .then((list) => {
+        const names = list.map((d) => d.name).filter(Boolean);
+        if (names.length > 0) setBackendDeptNames(names);
+      })
+      .catch(() => {});
+  }, []);
+  const filterDepartments = Array.from(
+    new Set([
+      ...backendDeptNames,
+      ...teachers.map((t) => t.department).filter(Boolean),
+      ...(backendDeptNames.length === 0 ? DEPARTMENTS : []),
+    ]),
+  );
+  const departmentsCount = filterDepartments.length || DEPARTMENTS.length;
   const nowYear = new Date().getFullYear();
   const currentSessionLabel = selectedSession?.name || (selectedSession as any)?.label || `${nowYear}-${nowYear + 1}`;
   const newThisMonthCount = teachers.filter(
@@ -162,14 +178,6 @@ export function TeacherList() {
             Export Data
           </Button>
           <Button
-            variant="outline"
-            onClick={() => setActiveTab('calendar')}
-            className="gap-2 h-10 px-4 rounded-xl text-xs font-semibold border-slate-200 hover:bg-slate-50 text-slate-700 transition-all"
-          >
-            <Calendar className="h-4 w-4 text-cyan-500" />
-            Schedule
-          </Button>
-          <Button
             onClick={handleAddClick}
             className="gap-2 gradient-indigo text-white shadow-colored-indigo hover:scale-[1.02] transition-all duration-200 h-10 px-4 rounded-xl text-xs font-semibold"
           >
@@ -212,6 +220,16 @@ export function TeacherList() {
           Employee Attendance
         </button>
         <button
+          onClick={() => setActiveTab('leaves')}
+          className={`pb-3 text-xs font-bold transition-all relative flex items-center gap-2 whitespace-nowrap ${
+            activeTab === 'leaves'
+              ? 'text-indigo-600 border-b-2 border-indigo-600'
+              : 'text-slate-500 hover:text-slate-800'
+          }`}
+        >
+          Leaves &amp; Approvals
+        </button>
+        <button
           onClick={() => setActiveTab('salary-structure')}
           className={`pb-3 text-xs font-bold transition-all relative flex items-center gap-2 whitespace-nowrap ${
             activeTab === 'salary-structure'
@@ -220,16 +238,6 @@ export function TeacherList() {
           }`}
         >
           Salary Structure
-        </button>
-        <button
-          onClick={() => setActiveTab('calendar')}
-          className={`pb-3 text-xs font-bold transition-all relative flex items-center gap-2 whitespace-nowrap ${
-            activeTab === 'calendar'
-              ? 'text-indigo-600 border-b-2 border-indigo-600'
-              : 'text-slate-500 hover:text-slate-800'
-          }`}
-        >
-          Calendar
         </button>
         <button
           onClick={() => setActiveTab('payslip')}
@@ -311,7 +319,7 @@ export function TeacherList() {
                       </SelectTrigger>
                       <SelectContent>
                         <SelectItem value="all">All Departments</SelectItem>
-                        {(uniqueDepts.length > 0 ? uniqueDepts : DEPARTMENTS).map(d => (
+                        {filterDepartments.map(d => (
                           <SelectItem key={d} value={d}>{d}</SelectItem>
                         ))}
                       </SelectContent>
@@ -378,7 +386,7 @@ export function TeacherList() {
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-medium text-sky-100">On Leave</span>
                     <div className="h-9 w-9 rounded-xl bg-white/10 flex items-center justify-center">
-                      <Calendar className="h-5 w-5 text-white" />
+                      <CalendarIcon className="h-5 w-5 text-white" />
                     </div>
                   </div>
                   <div className="mt-4 text-3xl font-bold">{onLeaveTeachersCount}</div>
@@ -483,22 +491,22 @@ export function TeacherList() {
                       <span className="text-sm font-bold">Faculty Insights</span>
                     </div>
                     <p className="text-xs text-slate-600 leading-relaxed">
-                      Staff retention rate remains strong at <strong className="text-indigo-600">96.8%</strong> this academic year. Departments are fully assigned with active schedules.
+                      Currently <strong className="text-indigo-600">{activePct}%</strong> of registered staff are active across <strong className="text-indigo-600">{departmentsCount}</strong> department(s).
                     </p>
                   </div>
 
                   <div className="space-y-3 mt-6 pt-4 border-t border-slate-100">
                     <div className="flex justify-between items-center text-xs">
-                      <span className="text-slate-500 font-medium">Avg Experience</span>
-                      <span className="font-bold text-slate-800">5.4 Yrs</span>
+                      <span className="text-slate-500 font-medium">Active Staff Count</span>
+                      <span className="font-bold text-slate-800">{activeTeachersCount} / {totalTeachers}</span>
                     </div>
                     <div className="flex justify-between items-center text-xs">
-                      <span className="text-slate-500 font-medium">Attendance Rate</span>
-                      <span className="font-bold text-emerald-600">94.2%</span>
+                      <span className="text-slate-500 font-medium">On Leave</span>
+                      <span className="font-bold text-amber-600">{onLeaveTeachersCount} Staff</span>
                     </div>
                     <div className="flex justify-between items-center text-xs">
-                      <span className="text-slate-500 font-medium">Active Payrolls</span>
-                      <span className="font-bold text-indigo-600">100% Processed</span>
+                      <span className="text-slate-500 font-medium">Joined This Month</span>
+                      <span className="font-bold text-emerald-600">{newThisMonthCount} New</span>
                     </div>
                   </div>
                 </Card>
@@ -513,6 +521,7 @@ export function TeacherList() {
                 onSearchChange={setSearchTerm}
                 selectedDepartment={selectedDepartment}
                 onDepartmentChange={setSelectedDepartment}
+                departments={filterDepartments}
               />
 
               <TeacherTable
@@ -528,6 +537,10 @@ export function TeacherList() {
             <TeacherAttendanceTable teachers={teachers} />
           )}
 
+          {activeTab === 'leaves' && (
+            <StaffLeaveManagement teachers={teachers} />
+          )}
+
           {activeTab === 'salary-structure' && (
             <SalaryStructureTable teachers={teachers} />
           )}
@@ -538,10 +551,6 @@ export function TeacherList() {
 
           {activeTab === 'emp-settings' && (
             <EmployeeSettingsPanel />
-          )}
-
-          {activeTab === 'calendar' && (
-            <EmployeeCalendar teachers={teachers} />
           )}
         </ErrorBoundary>
       )}

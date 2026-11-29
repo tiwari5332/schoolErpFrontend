@@ -132,6 +132,13 @@ export const documentTemplateService = {
     });
   },
 
+  async downloadStaffIdCardPdf(staffId: string, opts?: { templateId?: string }) {
+    const name = `Staff_ID_Card_${staffId.replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf`;
+    await this.downloadPdf(`/api/documents/pdf/staff-id-card/${staffId}`, name, {
+      templateId: opts?.templateId,
+    });
+  },
+
   // ─── Email Document helpers ────────────────────────────
 
   async emailFeeReceiptPdf(
@@ -180,6 +187,17 @@ export const documentTemplateService = {
     opts?: { templateId?: string; toEmail?: string },
   ): Promise<{ sent: boolean; to: string; error?: string }> {
     const res = await httpClient.post<any>(`/api/documents/email/id-card/${studentId}`, {
+      templateId: opts?.templateId,
+      toEmail: opts?.toEmail,
+    });
+    return res.data?.data || res.data;
+  },
+
+  async emailStaffIdCardPdf(
+    staffId: string,
+    opts?: { templateId?: string; toEmail?: string },
+  ): Promise<{ sent: boolean; to: string; error?: string }> {
+    const res = await httpClient.post<any>(`/api/documents/email/staff-id-card/${staffId}`, {
       templateId: opts?.templateId,
       toEmail: opts?.toEmail,
     });

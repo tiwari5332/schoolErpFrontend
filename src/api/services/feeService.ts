@@ -81,6 +81,44 @@ function mapModeToApi(mode: string): 'CASH' | 'UPI' | 'CARD' | 'NET_BANKING' | '
   return 'CASH';
 }
 
+export interface FeeCategoryDTO {
+  id: string;
+  name: string;
+  code: string;
+  description?: string | null;
+  categoryType?: 'FIXED' | 'PERCENTAGE' | 'OPTIONAL';
+  defaultAmount?: number;
+  isOptional?: boolean;
+  isRefundable?: boolean;
+}
+
+export interface FeeTemplateHeadDTO {
+  categoryId: string;
+  categoryName?: string;
+  calculationType?: 'FIXED' | 'PERCENT_OF_BASE' | 'OPTIONAL';
+  amount: number;
+  percentage?: number;
+  isOptional?: boolean;
+  isDiscountable?: boolean;
+}
+
+export interface StudentFeePlanDTO {
+  templateId?: string | null;
+  templateName: string;
+  frequency: 'MONTHLY' | 'QUARTERLY' | 'ANNUALLY' | 'ONE_TIME';
+  dueDate?: string;
+  heads: FeeTemplateHeadDTO[];
+  discountType: 'NONE' | 'PERCENT' | 'FIXED';
+  discountValue: number;
+  discountReason?: string;
+  grossAmount: number;
+  discountAmount: number;
+  netAmount: number;
+  isInheritedFromClass?: boolean;
+  updatedBy?: string;
+  updatedAt?: string;
+}
+
 export const feeService = {
   async getFees(params: Record<string, any> = {}): Promise<FeeRecordDTO[]> {
     const [students, paymentsRes, duesRes] = await Promise.all([
@@ -158,13 +196,31 @@ export const feeService = {
     return this.assignStudentFee(record.studentId, record);
   },
 
-  async getCategories(): Promise<Array<{ id: string; name: string; code: string; description?: string | null }>> {
+  async getCategories(): Promise<FeeCategoryDTO[]> {
     const res = await httpClient.get<any>('/api/fees/categories');
     return res.data?.data?.items || res.data?.items || [];
   },
 
-  async createCategory(payload: { name: string; code: string; description?: string }): Promise<any> {
+  async createCategory(payload: {
+    name: string;
+    code: string;
+    description?: string;
+    categoryType?: 'FIXED' | 'PERCENTAGE' | 'OPTIONAL';
+    defaultAmount?: number;
+    isOptional?: boolean;
+    isRefundable?: boolean;
+  }): Promise<any> {
     const res = await httpClient.post<any>('/api/fees/categories', payload);
+    return res.data?.data || res.data;
+  },
+
+  async updateCategory(categoryId: string, payload: Partial<FeeCategoryDTO>): Promise<any> {
+    const res = await httpClient.put<any>(`/api/fees/categories/${categoryId}`, payload);
+    return res.data?.data || res.data;
+  },
+
+  async deleteCategory(categoryId: string): Promise<any> {
+    const res = await httpClient.delete<any>(`/api/fees/categories/${categoryId}`);
     return res.data?.data || res.data;
   },
 
@@ -177,10 +233,16 @@ export const feeService = {
 
   async createStructure(payload: {
     name: string;
-    classId: string;
+    classId?: string;
+    applicableClassIds?: string[];
     frequency?: 'MONTHLY' | 'QUARTERLY' | 'ANNUALLY' | 'ONE_TIME';
-    heads: Array<{ categoryId: string; amount: number }>;
+    description?: string;
+    heads: FeeTemplateHeadDTO[];
     dueDate?: string;
+    lateFeePerDay?: number;
+    autoGenerateOnAdmission?: boolean;
+    isDefault?: boolean;
+    generateInvoicesNow?: boolean;
   }): Promise<any> {
     const res = await httpClient.post<any>('/api/fees/structures', payload);
     return res.data?.data || res.data;
@@ -188,10 +250,57 @@ export const feeService = {
 
   async updateStructure(structureId: string, payload: Partial<{
     name: string;
+    classId: string;
+    applicableClassIds: string[];
     frequency: 'MONTHLY' | 'QUARTERLY' | 'ANNUALLY' | 'ONE_TIME';
+    description: string;
+    heads: FeeTemplateHeadDTO[];
     dueDate: string;
+    lateFeePerDay: number;
+    autoGenerateOnAdmission: boolean;
+    isDefault: boolean;
   }>): Promise<any> {
     const res = await httpClient.put<any>(`/api/fees/structures/${structureId}`, payload);
+    return res.data?.data || res.data;
+  },
+
+  async deleteStructure(structureId: string): Promise<any> {
+    const res = await httpClient.delete<any>(`/api/fees/structures/${structureId}`);
+    return res.data?.data || res.data;
+  },
+
+  async getStudentFeeTemplate(studentId: string): Promise<{
+    studentId: string;
+    studentName: string;
+    classId: string;
+    className: string;
+    plan: StudentFeePlanDTO;
+    availableTemplates: any[];
+  }> {
+    const res = await httpClient.get<any>(`/api/fees/students/${encodeURIComponent(studentId)}/template`);
+    return res.data?.data || res.data;
+  },
+
+  async assignStudentFeeTemplate(studentId: string, payload: {
+    templateId?: string | null;
+    templateName?: string;
+    frequency?: 'MONTHLY' | 'QUARTERLY' | 'ANNUALLY' | 'ONE_TIME';
+    dueDate?: string;
+    heads: FeeTemplateHeadDTO[];
+    discountType?: 'NONE' | 'PERCENT' | 'FIXED';
+    discountValue?: number;
+    discountReason?: string;
+  }): Promise<{ studentId: string; plan: StudentFeePlanDTO }> {
+    const res = await httpClient.put<any>(`/api/fees/students/${encodeURIComponent(studentId)}/template`, payload);
+    return res.data?.data || res.data;
+  },
+
+  async generateStudentFeesFromTemplate(studentId: string, payload: {
+    period: string;
+    dueDate: string;
+    templateId?: string;
+  }): Promise<any> {
+    const res = await httpClient.post<any>(`/api/fees/students/${encodeURIComponent(studentId)}/generate-from-template`, payload);
     return res.data?.data || res.data;
   },
 
@@ -208,13 +317,19 @@ export const feeService = {
   async collectFee(payload: {
     studentId: string;
     amount: number;
+    discountAmount?: number;
+    discountReason?: string;
+    lateFee?: number;
     mode: string;
     reference?: string;
     lineAllocations?: Array<{ lineId: string; amount: number }>;
   }): Promise<any> {
     const res = await httpClient.post<any>('/api/fees/payments', {
       studentId: payload.studentId,
-      amount: Number(payload.amount),
+      amount: Number(payload.amount || 0),
+      discountAmount: Number(payload.discountAmount || 0),
+      discountReason: payload.discountReason || undefined,
+      lateFee: Number(payload.lateFee || 0),
       mode: mapModeToApi(payload.mode),
       reference: payload.reference || undefined,
       lineAllocations: payload.lineAllocations,

@@ -1,10 +1,11 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { BookOpen, CheckCircle, GraduationCap, User, Calendar, Award, Mail, Phone, MapPin } from "lucide-react";
+import { BookOpen, CheckCircle, GraduationCap, User, Calendar, Award, Mail, Phone, MapPin, CreditCard } from "lucide-react";
 import { Teacher } from '../../constants';
+import { StaffIdCardModal } from '../StaffIdCardModal';
 
 interface TeacherDetailHeaderProps {
   teacher: Teacher;
@@ -12,6 +13,7 @@ interface TeacherDetailHeaderProps {
 }
 
 export function TeacherDetailHeader({ teacher, onClose }: TeacherDetailHeaderProps) {
+  const [showIdCard, setShowIdCard] = useState(false);
   const teacherName = teacher?.name || (teacher as any)?.fullName || 'Teacher';
   const initials = teacherName
     .split(' ')
@@ -22,11 +24,13 @@ export function TeacherDetailHeader({ teacher, onClose }: TeacherDetailHeaderPro
 
   const department = teacher?.department || 'General';
   const status = teacher?.status || 'Active';
-  const experience = teacher?.experience || 'N/A';
+  const expYears = (teacher as any)?.experienceYears ?? teacher?.experience;
+  const experience = expYears !== undefined && expYears !== null && expYears !== '' ? `${expYears} yrs exp` : 'N/A';
   const qualification = teacher?.qualification || 'N/A';
   const email = teacher?.email || 'N/A';
   const phone = teacher?.phone || (teacher as any)?.loginMsisdn || 'N/A';
   const address = teacher?.address || 'N/A';
+  const empCode = (teacher as any)?.employeeCode || teacher?.id || 'N/A';
   
   let formattedJoinDate = 'N/A';
   if (teacher?.joinDate) {
@@ -72,7 +76,7 @@ export function TeacherDetailHeader({ teacher, onClose }: TeacherDetailHeaderPro
               <div className="text-sm text-slate-600 space-y-1">
                 <div className="flex items-center gap-2">
                   <User className="h-4 w-4 text-slate-400" />
-                  <span>Teacher ID: {teacher?.id || 'N/A'}</span>
+                  <span>Emp Code: {empCode} ({teacher?.id || 'N/A'})</span>
                 </div>
                 <div className="flex items-center gap-2">
                   <Calendar className="h-4 w-4 text-slate-400" />
@@ -85,9 +89,19 @@ export function TeacherDetailHeader({ teacher, onClose }: TeacherDetailHeaderPro
               </div>
             </div>
           </div>
-          <Button variant="outline" onClick={onClose} className="self-start">
-            Close
-          </Button>
+          <div className="flex items-center gap-2 self-start">
+            <Button
+              variant="outline"
+              onClick={() => setShowIdCard(true)}
+              className="gap-1.5 border-emerald-200 text-emerald-700 hover:bg-emerald-50"
+            >
+              <CreditCard className="h-4 w-4" />
+              ID Card
+            </Button>
+            <Button variant="outline" onClick={onClose}>
+              Close
+            </Button>
+          </div>
         </div>
 
         {/* Contact Information */}
@@ -121,6 +135,7 @@ export function TeacherDetailHeader({ teacher, onClose }: TeacherDetailHeaderPro
           </div>
         </div>
       </CardContent>
+      <StaffIdCardModal teacher={teacher} isOpen={showIdCard} onClose={() => setShowIdCard(false)} />
     </Card>
   );
 }

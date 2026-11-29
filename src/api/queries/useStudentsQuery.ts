@@ -101,7 +101,58 @@ export function useDeleteStudent() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (id: string) => studentService.deleteStudent(id),
+    mutationFn: (arg: string | { id: string; permanent?: boolean }) =>
+      typeof arg === 'string'
+        ? studentService.deleteStudent(arg, true)
+        : studentService.deleteStudent(arg.id, arg.permanent ?? true),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.students.lists() });
+    },
+  });
+}
+
+export function useUpdateStudentStatus() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      id,
+      payload,
+    }: {
+      id: string;
+      payload: { status: 'ACTIVE' | 'INACTIVE' | 'TRANSFERRED' | 'ALUMNI' | 'SUSPENDED'; reason?: string; effectiveDate?: string };
+    }) => studentService.updateStatus(id, payload),
+    onSuccess: (_data, vars) => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.students.detail(vars.id) });
+      queryClient.invalidateQueries({ queryKey: queryKeys.students.lists() });
+    },
+  });
+}
+
+export function useBulkUpdateStudentStatus() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: {
+      studentIds: string[];
+      status: 'ACTIVE' | 'INACTIVE' | 'TRANSFERRED' | 'ALUMNI' | 'SUSPENDED';
+      reason?: string;
+    }) => studentService.bulkUpdateStatus(payload),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.students.lists() });
+    },
+  });
+}
+
+export function useAutoAssignRollNumbers() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: {
+      classId: string;
+      sectionId?: string;
+      sortBy?: 'NAME' | 'ADMISSION_NO';
+      prefix?: string;
+      startFrom?: number;
+      padDigits?: number;
+    }) => studentService.autoAssignRollNumbers(payload),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.students.lists() });
     },

@@ -4,11 +4,14 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
   Settings, Clock, CalendarHeart, Save, Plus, Trash2,
-  Pencil, Building2, Briefcase, UserCog, X, Check
+  Pencil, Building2, Briefcase, UserCog, X, Check, CalendarClock
 } from "lucide-react";
 import academicService from '@/api/services/academicService';
+import teacherService, { PayrollConfigDTO } from '@/api/services/teacherService';
 import { toast } from '@/components/ui/Toast';
 
 const STAFF_SETTINGS_STORAGE_KEY = 'staff_settings_v1';
@@ -158,6 +161,20 @@ export function EmployeeSettingsPanel() {
     halfDayThreshold: '11:30'
   });
 
+  // ── Automated Payroll Schedule & LOP Rules ──
+  const [payrollConfig, setPayrollConfig] = useState<PayrollConfigDTO>({
+    autoGenerateEnabled: true,
+    scheduleMode: 'MONTH_END',
+    generationDay: 28,
+    generationTime: '22:00',
+    targetMonthMode: 'CURRENT_MONTH',
+    deductHalfDay: true,
+    lateMarksPerHalfDay: 3,
+    includeUnconfiguredDefault: false,
+  });
+  const [nextRunInfo, setNextRunInfo] = useState<{ nextRunDate: string; nextTargetMonth: string } | null>(null);
+  const [savingPayrollCfg, setSavingPayrollCfg] = useState(false);
+
   const saveLocalStaffSettings = (patch: Record<string, any>) => {
     try {
       const current = loadSavedStaffSettings();
@@ -170,6 +187,48 @@ export function EmployeeSettingsPanel() {
       .getDepartments()
       .then((list) => {
         setDepartments(list.map((d) => ({ id: d.id, name: d.name })));
+      })
+      .catch(() => {});
+
+    teacherService
+      .getStaffSettings()
+      .then((cfg) => {
+        if (Array.isArray(cfg?.designations) && cfg.designations.length > 0) {
+          setDesignations(cfg.designations.map((name, i) => ({ id: `des_${i}`, name })));
+        }
+        if (Array.isArray(cfg?.employeeTypes) && cfg.employeeTypes.length > 0) {
+          setEmployeeTypes(cfg.employeeTypes.map((name, i) => ({ id: `et_${i}`, name, paymentMode: 'Monthly' })));
+        }
+        if (Array.isArray(cfg?.leaveTypes) && cfg.leaveTypes.length > 0) {
+          setLeaveTypes(
+            cfg.leaveTypes.map((lt) => ({
+              id: lt.id,
+              name: lt.name,
+              days: Number(lt.daysPerYear || 0),
+              color: lt.id === 'CASUAL' ? 'emerald' : lt.id === 'SICK' ? 'rose' : 'indigo',
+            })),
+          );
+        }
+        if (cfg?.workingHours) {
+          setWorkingHours((prev: any) => ({
+            ...prev,
+            startTime: cfg.workingHours.start || prev.startTime,
+            endTime: cfg.workingHours.end || prev.endTime,
+            lateGrace: String(cfg.workingHours.gracePeriodMins ?? prev.lateGrace),
+          }));
+        }
+        if (cfg?.payrollConfig) {
+          setPayrollConfig((prev) => ({ ...prev, ...cfg.payrollConfig }));
+        }
+      })
+      .catch(() => {});
+
+    teacherService
+      .getPayrollSchedule()
+      .then((sched) => {
+        if (sched?.nextRunDate) {
+          setNextRunInfo({ nextRunDate: sched.nextRunDate, nextTargetMonth: sched.nextTargetMonth });
+        }
       })
       .catch(() => {});
   }, []);
@@ -187,11 +246,25 @@ export function EmployeeSettingsPanel() {
     }
   };
 
+  const syncBackendSettings = async (patch: {
+    designations?: string[];
+    employeeTypes?: string[];
+    leaveTypes?: Array<{ id: string; name: string; daysPerYear: number; carryForward: boolean }>;
+    workingHours?: { start: string; end: string; gracePeriodMins: number };
+  }) => {
+    try {
+      await teacherService.saveStaffSettings(patch);
+    } catch {
+      // Fallback already stored locally
+    }
+  };
+
   const addDesignation = () => {
     if (!newDesignation.trim()) return;
     const next = [...designations, { id: Date.now().toString(), name: newDesignation.trim() }];
     setDesignations(next);
     saveLocalStaffSettings({ designations: next });
+    void syncBackendSettings({ designations: next.map((d) => d.name) });
     setNewDesignation('');
   };
 
@@ -200,6 +273,7 @@ export function EmployeeSettingsPanel() {
     const next = [...employeeTypes, { id: Date.now().toString(), name: newEmpType.trim(), paymentMode: newPaymentMode.trim() }];
     setEmployeeTypes(next);
     saveLocalStaffSettings({ employeeTypes: next });
+    void syncBackendSettings({ employeeTypes: next.map((e) => e.name) });
     setNewEmpType('');
     setNewPaymentMode('');
   };
@@ -207,13 +281,16 @@ export function EmployeeSettingsPanel() {
   const handleAddLeaveType = () => {
     if (newLeaveName && newLeaveDays) {
       const next = [...leaveTypes, {
-        id: Date.now().toString(),
-        name: newLeaveName,
+        id: newLeaveName.trim().toUpperCase().replace(/[^A-Z0-9]+/g, '_'),
+        name: newLeaveName.trim(),
         days: parseInt(newLeaveDays, 10),
         color: 'slate'
       }];
       setLeaveTypes(next);
       saveLocalStaffSettings({ leaveTypes: next });
+      void syncBackendSettings({
+        leaveTypes: next.map((lt) => ({ id: lt.id, name: lt.name, daysPerYear: lt.days, carryForward: lt.id !== 'CASUAL' })),
+      });
       setNewLeaveName('');
       setNewLeaveDays('');
     }
@@ -244,18 +321,30 @@ export function EmployeeSettingsPanel() {
   const persistDesignations = (list: Designation[]) => {
     setDesignations(list);
     saveLocalStaffSettings({ designations: list });
+    void syncBackendSettings({ designations: list.map((d) => d.name) });
   };
   const persistEmployeeTypes = (list: EmployeeType[]) => {
     setEmployeeTypes(list);
     saveLocalStaffSettings({ employeeTypes: list });
+    void syncBackendSettings({ employeeTypes: list.map((e) => e.name) });
   };
   const persistLeaveTypes = (list: LeaveType[]) => {
     setLeaveTypes(list);
     saveLocalStaffSettings({ leaveTypes: list });
+    void syncBackendSettings({
+      leaveTypes: list.map((lt) => ({ id: lt.id, name: lt.name, daysPerYear: lt.days, carryForward: lt.id !== 'CASUAL' })),
+    });
   };
 
-  const handleSaveWorkingHours = () => {
+  const handleSaveWorkingHours = async () => {
     saveLocalStaffSettings({ workingHours });
+    await syncBackendSettings({
+      workingHours: {
+        start: workingHours.startTime || '08:00',
+        end: workingHours.endTime || '15:30',
+        gracePeriodMins: Number(workingHours.lateGrace || 15),
+      },
+    });
     toast.success("Working hours saved successfully!");
   };
 
@@ -556,6 +645,155 @@ export function EmployeeSettingsPanel() {
           </CardContent>
         </Card>
       </div>
+
+      {/* ═══════ ROW 4: Automated Payroll Schedule & LOP Rules ═══════ */}
+      <Card className="border-0 shadow-xl glass-card">
+        <CardHeader className="pb-4 border-b border-slate-100">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <CardTitle className="text-lg font-bold text-slate-800 flex items-center gap-2">
+              <div className="h-8 w-8 rounded-lg bg-indigo-100 flex items-center justify-center">
+                <CalendarClock className="h-4 w-4 text-indigo-600" />
+              </div>
+              Automated Payroll Schedule &amp; LOP Deduction Rules
+            </CardTitle>
+            {nextRunInfo && payrollConfig.autoGenerateEnabled && (
+              <Badge variant="outline" className="bg-indigo-50 text-indigo-700 border-indigo-200 text-xs">
+                Next Auto-Run: {nextRunInfo.nextRunDate} (for {nextRunInfo.nextTargetMonth})
+              </Badge>
+            )}
+          </div>
+          <CardDescription>
+            Configure monthly auto-payroll generation date per school alongside half-day and late-mark salary deductions
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="p-6 space-y-5">
+          <div className="flex items-center gap-3 p-3.5 rounded-xl bg-indigo-50/50 border border-indigo-100">
+            <Checkbox
+              id="autoPayrollToggle"
+              checked={payrollConfig.autoGenerateEnabled}
+              onCheckedChange={(c) => setPayrollConfig((p) => ({ ...p, autoGenerateEnabled: Boolean(c) }))}
+            />
+            <div>
+              <Label htmlFor="autoPayrollToggle" className="text-xs font-semibold text-slate-900 cursor-pointer">
+                Enable Automatic Monthly Payroll Generation
+              </Label>
+              <p className="text-[11px] text-slate-500">
+                Automatically runs dynamic payroll (working days − holidays − LOP leaves − attendance deductions) on the configured date.
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+            <div className="space-y-1.5">
+              <Label className="text-xs font-medium">Schedule Frequency</Label>
+              <Select
+                value={payrollConfig.scheduleMode}
+                onValueChange={(v) => setPayrollConfig((p) => ({ ...p, scheduleMode: v as 'MONTH_END' | 'FIXED_DAY' }))}
+              >
+                <SelectTrigger className="h-10 text-xs">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="MONTH_END">End of Every Month (28/29/30/31)</SelectItem>
+                  <SelectItem value="FIXED_DAY">Configured Day of Month</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label className="text-xs font-medium">Generation Day (1–31)</Label>
+              <Input
+                type="number"
+                min={1}
+                max={31}
+                disabled={payrollConfig.scheduleMode === 'MONTH_END'}
+                value={payrollConfig.generationDay}
+                onChange={(e) => setPayrollConfig((p) => ({ ...p, generationDay: Math.min(31, Math.max(1, Number(e.target.value || 1))) }))}
+                className="h-10 text-xs"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label className="text-xs font-medium">Generation Run Time</Label>
+              <Input
+                type="time"
+                value={payrollConfig.generationTime}
+                onChange={(e) => setPayrollConfig((p) => ({ ...p, generationTime: e.target.value || '22:00' }))}
+                className="h-10 text-xs"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label className="text-xs font-medium">Target Salary Cycle</Label>
+              <Select
+                value={payrollConfig.targetMonthMode}
+                onValueChange={(v) => setPayrollConfig((p) => ({ ...p, targetMonthMode: v as 'CURRENT_MONTH' | 'PREVIOUS_MONTH' }))}
+              >
+                <SelectTrigger className="h-10 text-xs">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="CURRENT_MONTH">Current Month (e.g., 30th Nov → Nov)</SelectItem>
+                  <SelectItem value="PREVIOUS_MONTH">Previous Month (e.g., 1st Dec → Nov)</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 border-t border-slate-100">
+            <div className="flex items-center gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200/80">
+              <Checkbox
+                id="deductHalfDayToggle"
+                checked={payrollConfig.deductHalfDay}
+                onCheckedChange={(c) => setPayrollConfig((p) => ({ ...p, deductHalfDay: Boolean(c) }))}
+              />
+              <div>
+                <Label htmlFor="deductHalfDayToggle" className="text-xs font-semibold text-slate-800 cursor-pointer">
+                  Deduct 0.5 Day Salary per Half-Day Attendance
+                </Label>
+                <p className="text-[11px] text-slate-500">Pro-rates LOP for marked HALF_DAY attendance entries.</p>
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label className="text-xs font-medium">Late Arrival Penalty Threshold (Marks per 0.5 Day LOP, 0 = Off)</Label>
+              <Input
+                type="number"
+                min={0}
+                max={30}
+                value={payrollConfig.lateMarksPerHalfDay}
+                onChange={(e) => setPayrollConfig((p) => ({ ...p, lateMarksPerHalfDay: Math.max(0, Number(e.target.value || 0)) }))}
+                className="h-10 text-xs"
+              />
+            </div>
+          </div>
+
+          <div className="flex justify-end">
+            <Button
+              disabled={savingPayrollCfg}
+              onClick={async () => {
+                try {
+                  setSavingPayrollCfg(true);
+                  await teacherService.saveStaffSettings({ payrollConfig });
+                  const sched = await teacherService.getPayrollSchedule().catch(() => null);
+                  if (sched?.nextRunDate) {
+                    setNextRunInfo({ nextRunDate: sched.nextRunDate, nextTargetMonth: sched.nextTargetMonth });
+                  }
+                  toast.success('Automated payroll schedule & deduction rules saved.');
+                } catch (e: any) {
+                  toast.error(e?.message || 'Failed to save payroll rules');
+                } finally {
+                  setSavingPayrollCfg(false);
+                }
+              }}
+              className="bg-indigo-600 hover:bg-indigo-700 text-white h-10 px-6"
+            >
+              <Save className="h-4 w-4 mr-2" />
+              {savingPayrollCfg ? 'Saving...' : 'Save Payroll Rules'}
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
     </div>
   );
 }

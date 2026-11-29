@@ -100,7 +100,7 @@ export function useStudentManagement() {
 
   const handleDeleteConfirm = () => {
     if (deleteCandidate) {
-      deleteStudentMutation.mutate(deleteCandidate.id);
+      deleteStudentMutation.mutate({ id: deleteCandidate.id, permanent: isDeletePermanently });
       setIsDeleteDialogOpen(false);
       setDeleteCandidate(null);
     }

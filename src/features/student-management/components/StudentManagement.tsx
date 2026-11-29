@@ -33,10 +33,12 @@ import { StudentDetailView } from './StudentDetailView';
 import { StudentTable } from './StudentTable';
 import { StudentFilters } from './StudentFilters';
 import { StudentAcademicRecords } from './StudentAcademicRecords';
-import { StudentFeeTracking } from './StudentFeeTracking';
+import { StudentStats } from './StudentStats';
 import { useClassesQuery, usePromoteStudentsMutation } from '@/api/queries/useAcademicQuery';
+import { useAutoAssignRollNumbers, useBulkUpdateStudentStatus } from '@/api/queries/useStudentsQuery';
 import { useSessions } from '@/features/academic-sessions/hooks/useSessions';
 import { useNavigate } from 'react-router-dom';
+import studentService from '@/api/services/studentService';
 import { toast } from '@/components/ui/Toast';
 
 export function StudentManagement() {
@@ -70,6 +72,8 @@ export function StudentManagement() {
   const { classes: liveClasses } = useClassesQuery();
   const { sessions: liveSessions } = useSessions();
   const promoteMutation = usePromoteStudentsMutation();
+  const bulkStatusMutation = useBulkUpdateStudentStatus();
+  const autoRollMutation = useAutoAssignRollNumbers();
 
   // Active top tab state: Dashboard | Students | View Report | Promotions
   const [activeTab, setActiveTab] = useState<'dashboard' | 'students' | 'view-report' | 'promotions'>('dashboard');
@@ -79,7 +83,7 @@ export function StudentManagement() {
   const bulkRef = useRef<HTMLDivElement>(null);
 
   // Dashboard filter states
-  const [dashboardSession, setDashboardSession] = useState<string>('2023-2024');
+  const [dashboardSession, setDashboardSession] = useState<string>('all');
   const [dashboardClass, setDashboardClass] = useState<string>('all');
   const [dashboardSection, setDashboardSection] = useState<string>('all');
 
@@ -96,28 +100,86 @@ export function StudentManagement() {
   // Extended filter states for Students tab
   const [selectedSection, setSelectedSection] = useState<string>('all');
   const [selectedBatch, setSelectedBatch] = useState<string>('all');
+  const [selectedStatus, setSelectedStatus] = useState<string>('all');
+  const [feeDueOnly, setFeeDueOnly] = useState<boolean>(false);
   const [emailTerm, setEmailTerm] = useState<string>('');
   const [showPromotedOnly, setShowPromotedOnly] = useState<boolean>(false);
   const [showBlockedOnly, setShowBlockedOnly] = useState<boolean>(false);
 
+  // Auto-roll modal state
+  const [isAutoRollOpen, setIsAutoRollOpen] = useState(false);
+  const [rollClassId, setRollClassId] = useState<string>('');
+  const [rollSectionId, setRollSectionId] = useState<string>('all');
+  const [rollSortBy, setRollSortBy] = useState<'NAME' | 'ADMISSION_NO'>('NAME');
+  const [rollPrefix, setRollPrefix] = useState<string>('');
+
   // Promotions tab states
-  const [currentSession, setCurrentSession] = useState<string>('2023-2024');
-  const [nextSession, setNextSession] = useState<string>('2024-2025');
-  const [currentClass, setCurrentClass] = useState<string>('Grade 5');
-  const [nextClass, setNextClass] = useState<string>('Grade 6');
+  const currentSessionObj = liveSessions.find((s) => s.isCurrent) || liveSessions[0];
+  const [nextSession, setNextSession] = useState<string>('');
+  const [currentClass, setCurrentClass] = useState<string>('');
+  const [currentSectionFilter, setCurrentSectionFilter] = useState<string>('all');
+  const [nextClass, setNextClass] = useState<string>('');
+  const [promotionAction, setPromotionAction] = useState<'PROMOTE' | 'RETAIN' | 'GRADUATE'>('PROMOTE');
   const [allotSameSection, setAllotSameSection] = useState<boolean>(true);
   const [allotSameRoll, setAllotSameRoll] = useState<boolean>(true);
+  const [carryForwardDues, setCarryForwardDues] = useState<boolean>(true);
 
-  // Dashboard Student Lifecycle Statistics (Computed strictly from live students)
+  useEffect(() => {
+    if (!nextSession && liveSessions.length > 0) {
+      const next = liveSessions.find((s) => !s.isCurrent) || liveSessions[0];
+      if (next) setNextSession(next.id);
+    }
+  }, [liveSessions, nextSession]);
+
+  useEffect(() => {
+    if (!currentClass && liveClasses.length > 0) {
+      setCurrentClass(liveClasses[0].id);
+      setNextClass(liveClasses[1]?.id || liveClasses[0].id);
+      if (!rollClassId) setRollClassId(liveClasses[0].id);
+    }
+  }, [liveClasses, currentClass, rollClassId]);
+
+  const allSectionNames = useMemo(() => {
+    const set = new Set<string>(['A', 'B', 'C', 'D']);
+    liveClasses.forEach((c) => {
+      (c.sections || []).forEach((s: any) => {
+        if (s?.name) set.add(s.name);
+      });
+    });
+    return Array.from(set).sort();
+  }, [liveClasses]);
+
+  const dashboardFilteredStudents = useMemo(() => {
+    return students.filter((s) => {
+      if (!s) return false;
+      const matchesSes =
+        dashboardSession === 'all' ||
+        s.sessionId === dashboardSession ||
+        s.batchCode === dashboardSession;
+      const matchesCls =
+        dashboardClass === 'all' ||
+        s.classId === dashboardClass ||
+        s.grade === dashboardClass;
+      const secName = s.section || s.class || 'A';
+      const matchesSec = dashboardSection === 'all' || secName === dashboardSection;
+      return matchesSes && matchesCls && matchesSec;
+    });
+  }, [students, dashboardSession, dashboardClass, dashboardSection]);
+
+  // Dashboard Student Lifecycle Statistics (Computed strictly from filtered live students)
   const dashboardStats = useMemo(() => {
-    const total = students.length;
-    const active = students.filter(s => String(s.status || '').toLowerCase() === 'active').length;
+    const scope = dashboardFilteredStudents;
+    const total = scope.length;
+    const active = scope.filter(s => String(s.status || '').toLowerCase() === 'active').length;
     const inactive = total - active;
     const currentMonth = new Date().toISOString().slice(0, 7);
-    const newAdmissions = students.filter(
+    const newAdmissions = scope.filter(
       s => typeof s.admissionDate === 'string' && s.admissionDate.startsWith(currentMonth),
     ).length;
     const eligibleForPromotion = active;
+    const verifiedGuardians = scope.filter(
+      (s) => Boolean(s.guardianName || s.guardian) && Boolean(s.guardianPhone || s.phone),
+    ).length;
 
     const activePct = total > 0 ? ((active / total) * 100).toFixed(1) : '0.0';
     const inactivePct = total > 0 ? ((inactive / total) * 100).toFixed(1) : '0.0';
@@ -129,19 +191,20 @@ export function StudentManagement() {
       inactive,
       newAdmissions,
       eligibleForPromotion,
+      verifiedGuardians,
       activePct,
       inactivePct,
       promotionPct,
       retentionRate: activePct
     };
-  }, [students]);
+  }, [dashboardFilteredStudents]);
 
   // Donut chart data for Student Status Distribution
   const pieData = [
     { name: 'Active Students', value: dashboardStats.active, color: '#3b82f6' },
     { name: 'New Admissions', value: dashboardStats.newAdmissions, color: '#10b981' },
     { name: 'Eligible for Promotion', value: dashboardStats.eligibleForPromotion, color: '#8b5cf6' },
-    { name: 'Inactive / Pending', value: dashboardStats.inactive, color: '#f59e0b' },
+    { name: 'Inactive / Suspended / TC', value: dashboardStats.inactive, color: '#f59e0b' },
   ];
 
   // Comprehensive student filtering for Students tab
@@ -150,63 +213,166 @@ export function StudentManagement() {
       if (!student) return false;
       const name = (student.name || '').toLowerCase();
       const id = (student.id || '').toLowerCase();
+      const admNo = (student.admissionNo || '').toLowerCase();
+      const roll = (student.rollNo || '').toLowerCase();
       const email = (student.email || '').toLowerCase();
       const grade = student.grade || '';
 
       const query = (searchTerm || '').toLowerCase();
-      const matchesSearch = name.includes(query) || id.includes(query) || email.includes(query);
+      const matchesSearch = name.includes(query) || id.includes(query) || admNo.includes(query) || roll.includes(query) || email.includes(query);
       const matchesGrade = selectedGrade === 'all' || grade === selectedGrade;
 
-      const sectionDisplay = student.section || (student.class ? student.class.replace(/[0-9]/g, '') || 'A' : 'A');
+      const sectionDisplay = student.section || student.class || 'A';
       const matchesSection = selectedSection === 'all' || sectionDisplay === selectedSection;
 
-      const batchDisplay = student.batchCode || '2023-2024';
+      const batchDisplay = student.sessionId || student.batchCode || '';
       const matchesBatch = selectedBatch === 'all' || batchDisplay === selectedBatch;
 
+      const matchesStatus = selectedStatus === 'all' || String(student.status || '').toLowerCase() === selectedStatus.toLowerCase();
+      const matchesFeeDue = !feeDueOnly || Number(student.feeDue || 0) > 0;
       const matchesEmail = !emailTerm || email.includes(emailTerm.toLowerCase());
       const matchesPromoted = !showPromotedOnly || student.isPromoted === true;
-      const matchesBlocked = !showBlockedOnly || student.isBlocked === true;
+      const matchesBlocked = !showBlockedOnly || student.isBlocked === true || String(student.status || '').toLowerCase() === 'suspended';
 
-      return matchesSearch && matchesGrade && matchesSection && matchesBatch && matchesEmail && matchesPromoted && matchesBlocked;
+      return matchesSearch && matchesGrade && matchesSection && matchesBatch && matchesStatus && matchesFeeDue && matchesEmail && matchesPromoted && matchesBlocked;
     });
-  }, [students, searchTerm, selectedGrade, selectedSection, selectedBatch, emailTerm, showPromotedOnly, showBlockedOnly]);
+  }, [students, searchTerm, selectedGrade, selectedSection, selectedBatch, selectedStatus, feeDueOnly, emailTerm, showPromotedOnly, showBlockedOnly]);
 
   const handleClearFilters = () => {
     setSearchTerm('');
     setSelectedGrade('all');
     setSelectedSection('all');
     setSelectedBatch('all');
+    setSelectedStatus('all');
+    setFeeDueOnly(false);
     setEmailTerm('');
     setShowPromotedOnly(false);
     setShowBlockedOnly(false);
   };
 
+  const handleBatchIdCards = async (studentIds: string[]) => {
+    try {
+      await studentService.downloadBatchIdCardsPdf(studentIds);
+      toast.success(`Downloaded batch ID cards PDF for ${studentIds.length} student(s).`);
+    } catch (e: any) {
+      toast.error(e?.response?.data?.error?.message || e?.message || 'Batch ID cards download failed.');
+    }
+  };
+
+  const handleBulkStatusChange = async (studentIds: string[], status: 'ACTIVE' | 'INACTIVE' | 'SUSPENDED' | 'ALUMNI') => {
+    try {
+      await bulkStatusMutation.mutateAsync({ studentIds, status });
+      toast.success(`Updated status to ${status} for ${studentIds.length} student(s).`);
+    } catch (e: any) {
+      toast.error(e?.response?.data?.error?.message || 'Bulk status update failed.');
+    }
+  };
+
+  const handleExportSelected = (rows: Student[]) => {
+    const header = ['Admission No', 'Student Name', 'Class', 'Section', 'Roll No', 'Status', 'Guardian', 'Phone', 'Email', 'Fee Due'];
+    const csvLines = [
+      header.join(','),
+      ...rows.map((s) =>
+        [
+          s.admissionNo || s.id,
+          s.name,
+          s.grade,
+          s.section || s.class,
+          s.rollNo || '',
+          s.status,
+          s.guardian || '',
+          s.guardianPhone || s.phone || '',
+          s.email || '',
+          Number(s.feeDue || 0),
+        ]
+          .map((cell) => `"${String(cell ?? '').replace(/"/g, '""')}"`)
+          .join(','),
+      ),
+    ];
+    const blob = new Blob([csvLines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = window.URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `Students_Roster_${new Date().toISOString().split('T')[0]}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.URL.revokeObjectURL(url);
+    toast.success(`Exported ${rows.length} student record(s) to CSV.`);
+  };
+
+  const handleRunAutoRoll = async () => {
+    if (!rollClassId) {
+      toast.error('Select a class first.');
+      return;
+    }
+    try {
+      const res = await autoRollMutation.mutateAsync({
+        classId: rollClassId,
+        sectionId: rollSectionId !== 'all' ? rollSectionId : undefined,
+        sortBy: rollSortBy,
+        prefix: rollPrefix.trim(),
+      });
+      setIsAutoRollOpen(false);
+      toast.success(`Assigned sequential roll numbers to ${res?.updatedCount || 0} active student(s).`);
+    } catch (e: any) {
+      toast.error(e?.response?.data?.error?.message || 'Roll number assignment failed.');
+    }
+  };
+
+  const promotionSourceClass = liveClasses.find(
+    (c) => c.id === currentClass || c.grade === currentClass || c.name === currentClass,
+  );
+  const promotionMatchingStudents = useMemo(() => {
+    if (!promotionSourceClass) return [];
+    return students.filter((s) => {
+      const clsMatch = (s as any).classId === promotionSourceClass.id || s.grade === promotionSourceClass.name;
+      const secMatch = currentSectionFilter === 'all' || s.sectionId === currentSectionFilter || s.section === currentSectionFilter;
+      return clsMatch && secMatch && String(s.status || '').toLowerCase() === 'active';
+    });
+  }, [students, promotionSourceClass, currentSectionFilter]);
+
   const handlePromoteStudents = async () => {
-    const sourceClassObj = liveClasses.find(
-      (c) => c.id === currentClass || c.grade === currentClass || c.name === currentClass,
-    );
-    const targetClassObj = liveClasses.find(
-      (c) => c.id === nextClass || c.grade === nextClass || c.name === nextClass,
-    );
-    if (!sourceClassObj) {
+    if (!promotionSourceClass) {
       toast.error('Select a valid source class from Academic Setup.');
       return;
     }
-    const matchingStudentIds = students
-      .filter((s) => (s as any).classId === sourceClassObj.id || s.grade === sourceClassObj.name || s.grade === sourceClassObj.grade)
-      .map((s) => s.id);
-    if (matchingStudentIds.length === 0) {
-      toast.error(`No enrolled students found in ${sourceClassObj.grade || sourceClassObj.name}.`);
+    if (promotionMatchingStudents.length === 0) {
+      toast.error(`No active students found in ${promotionSourceClass.name}.`);
       return;
     }
-    const nextSessionObj = liveSessions.find((s) => s.name === nextSession || s.id === nextSession) || liveSessions[0];
+    const targetClassObj = liveClasses.find(
+      (c) => c.id === nextClass || c.grade === nextClass || c.name === nextClass,
+    );
+    const nextSessionObj = liveSessions.find((s) => s.id === nextSession || s.name === nextSession) || liveSessions[0];
+    const effectiveAction = nextClass === 'GRADUATED' ? 'GRADUATE' : promotionAction;
+
+    if (effectiveAction === 'PROMOTE' && !targetClassObj) {
+      toast.error('Select a target class to promote into.');
+      return;
+    }
+
     try {
-      await promoteMutation.mutateAsync({
-        studentIds: matchingStudentIds,
-        targetSessionId: nextSessionObj?.id || nextSession,
-        targetClassId: targetClassObj?.id || nextClass,
+      const result = await promoteMutation.mutateAsync({
+        fromSessionId: currentSessionObj?.id || currentSessionObj?.name,
+        toSessionId: nextSessionObj?.id || nextSession || 'NEXT',
+        fromClassId: promotionSourceClass.id,
+        fromSectionId: currentSectionFilter !== 'all' ? currentSectionFilter : undefined,
+        toClassId: effectiveAction === 'GRADUATE' ? 'GRADUATED' : targetClassObj!.id,
+        toSectionId: !allotSameSection && targetClassObj?.sections?.[0]?.id ? targetClassObj.sections[0].id : undefined,
+        studentIds: promotionMatchingStudents.map((s) => s.id),
+        action: effectiveAction,
+        allotSameSection,
+        allotSameRoll,
+        carryForwardDues,
       });
-      toast.success(`Promoted ${matchingStudentIds.length} student(s) to ${nextClass}.`);
+      toast.success(
+        effectiveAction === 'GRADUATE'
+          ? `Marked ${result?.succeeded || promotionMatchingStudents.length} student(s) as Alumni.`
+          : effectiveAction === 'RETAIN'
+            ? `Retained ${result?.succeeded || promotionMatchingStudents.length} student(s) in ${promotionSourceClass.name}.`
+            : `Promoted ${result?.succeeded || promotionMatchingStudents.length} student(s) to ${targetClassObj?.name || nextClass}.`,
+      );
     } catch (e: any) {
       toast.error(e?.response?.data?.error?.message || e?.message || 'Student promotion failed.');
     }
@@ -365,11 +531,22 @@ export function StudentManagement() {
                 </label>
                 <Select value={dashboardSession} onValueChange={setDashboardSession}>
                   <SelectTrigger className="rounded-xl border-slate-200 h-10 text-sm">
-                    <SelectValue placeholder="Select Session" />
+                    <SelectValue placeholder="All Sessions" />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="2023-2024">Session 2023 - 2024</SelectItem>
-                    <SelectItem value="2024-2025">Session 2024 - 2025</SelectItem>
+                    <SelectItem value="all">All Sessions</SelectItem>
+                    {liveSessions.length > 0 ? (
+                      liveSessions.map((ses) => (
+                        <SelectItem key={ses.id} value={ses.id}>
+                          {ses.name} {ses.isCurrent ? '(Active)' : ''}
+                        </SelectItem>
+                      ))
+                    ) : (
+                      <>
+                        <SelectItem value="2024-2025">2024 - 2025</SelectItem>
+                        <SelectItem value="2025-2026">2025 - 2026</SelectItem>
+                      </>
+                    )}
                   </SelectContent>
                 </Select>
               </div>
@@ -382,8 +559,8 @@ export function StudentManagement() {
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="all">All Classes</SelectItem>
-                    {GRADES.map(g => (
-                      <SelectItem key={g} value={g}>{g}</SelectItem>
+                    {(liveClasses.length > 0 ? liveClasses.map((c) => ({ id: c.id, label: c.name })) : GRADES.map((g) => ({ id: g, label: g }))).map(c => (
+                      <SelectItem key={c.id} value={c.id}>{c.label}</SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
@@ -397,10 +574,9 @@ export function StudentManagement() {
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="all">All Sections</SelectItem>
-                    <SelectItem value="A">Section A</SelectItem>
-                    <SelectItem value="B">Section B</SelectItem>
-                    <SelectItem value="C">Section C</SelectItem>
-                    <SelectItem value="D">Section D</SelectItem>
+                    {allSectionNames.map((sec) => (
+                      <SelectItem key={sec} value={sec}>Section {sec}</SelectItem>
+                    ))}
                   </SelectContent>
                 </Select>
               </div>
@@ -561,8 +737,8 @@ export function StudentManagement() {
                   <GraduationCap className="h-5 w-5 text-purple-600" />
                 </div>
                 <div className="mt-4">
-                  <div className="text-xs text-slate-500">Grades Covered</div>
-                  <div className="text-2xl font-bold text-slate-800">{GRADES.length}</div>
+                  <div className="text-xs text-slate-500">Classes Configured</div>
+                  <div className="text-2xl font-bold text-slate-800">{liveClasses.length || GRADES.length}</div>
                 </div>
               </Card>
 
@@ -572,7 +748,7 @@ export function StudentManagement() {
                 </div>
                 <div className="mt-4">
                   <div className="text-xs text-slate-500">Verified Guardians</div>
-                  <div className="text-2xl font-bold text-slate-800">{dashboardStats.total}</div>
+                  <div className="text-2xl font-bold text-slate-800">{dashboardStats.verifiedGuardians}</div>
                 </div>
               </Card>
 
@@ -614,6 +790,10 @@ export function StudentManagement() {
             onSectionChange={setSelectedSection}
             selectedBatch={selectedBatch}
             onBatchChange={setSelectedBatch}
+            selectedStatus={selectedStatus}
+            onStatusChange={setSelectedStatus}
+            feeDueOnly={feeDueOnly}
+            onFeeDueChange={setFeeDueOnly}
             emailTerm={emailTerm}
             onEmailChange={setEmailTerm}
             onClearFilters={handleClearFilters}
@@ -621,6 +801,9 @@ export function StudentManagement() {
             onTogglePromoted={setShowPromotedOnly}
             showBlockedOnly={showBlockedOnly}
             onToggleBlocked={setShowBlockedOnly}
+            classOptions={liveClasses.map((c) => ({ id: c.id, name: c.name }))}
+            sectionOptions={allSectionNames}
+            sessionOptions={liveSessions.map((s) => ({ id: s.id, name: s.name }))}
           />
 
           <StudentTable
@@ -628,35 +811,39 @@ export function StudentManagement() {
             onViewStudent={handleViewStudent}
             onEditStudent={handleEditClick}
             onDeleteStudent={handleDeleteClick}
+            onBatchIdCards={handleBatchIdCards}
+            onBulkStatusChange={handleBulkStatusChange}
+            onExportSelected={handleExportSelected}
+            onOpenAutoRoll={() => setIsAutoRollOpen(true)}
           />
         </div>
       )}
 
       {/* ════════════════════════════════════════════════════════ */}
-      {/* TAB 3: VIEW REPORT (Overview Stats & Detailed Performance Reports) */}
+      {/* TAB 3: VIEW REPORT (Overview Stats & Academic Records) */}
       {/* ════════════════════════════════════════════════════════ */}
       {activeTab === 'view-report' && (
         <div className="space-y-6">
-          <StudentStats students={students} gradesCount={GRADES.length} />
+          <StudentStats students={students} gradesCount={liveClasses.length || GRADES.length} />
 
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <StudentAcademicRecords students={students} />
-            <StudentFeeTracking students={students} />
-          </div>
-
-          <StudentAttendanceTable students={students} />
+          <StudentAcademicRecords students={students} />
         </div>
       )}
 
       {/* ════════════════════════════════════════════════════════ */}
-      {/* TAB 4: PROMOTIONS (Session & Class Promotion Workflow matching screenshot) */}
+      {/* TAB 4: PROMOTIONS (Session & Class Promotion Workflow) */}
       {/* ════════════════════════════════════════════════════════ */}
       {activeTab === 'promotions' && (
         <div className="bg-white p-6 rounded-2xl border border-indigo-100/70 shadow-md space-y-6">
           {/* Header */}
-          <div>
-            <h3 className="text-sm font-bold text-slate-900">Promotions</h3>
-            <p className="text-xs text-slate-500 mt-0.5">Promote students to the next class or session</p>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-sm font-bold text-slate-900">Academic Year Promotion &amp; Graduation</h3>
+              <p className="text-xs text-slate-500 mt-0.5">Promote active students to the next class/session, retain, or graduate them as Alumni</p>
+            </div>
+            <div className="px-3 py-1.5 rounded-xl bg-indigo-50 border border-indigo-100 text-xs font-semibold text-indigo-700">
+              {promotionMatchingStudents.length} eligible active student(s) matched
+            </div>
           </div>
 
           {/* Session Block */}
@@ -666,14 +853,13 @@ export function StudentManagement() {
               <div className="space-y-1.5">
                 <Label className="text-xs font-semibold text-slate-700">Current Session</Label>
                 <Input
-                  value={currentSession}
-                  onChange={(e) => setCurrentSession(e.target.value)}
+                  value={currentSessionObj?.name || 'Current Session'}
                   className="h-10 text-xs rounded-xl bg-slate-50 border-slate-200"
                   readOnly
                 />
               </div>
               <div className="space-y-1.5">
-                <Label className="text-xs font-semibold text-slate-700">Select Next Session</Label>
+                <Label className="text-xs font-semibold text-slate-700">Select Target Session</Label>
                 <Select value={nextSession} onValueChange={setNextSession}>
                   <SelectTrigger className="h-10 text-xs rounded-xl border-slate-200">
                     <SelectValue placeholder="Select Next Session" />
@@ -681,7 +867,7 @@ export function StudentManagement() {
                   <SelectContent>
                     {liveSessions.length > 0 ? (
                       liveSessions.map((ses) => (
-                        <SelectItem key={ses.id} value={ses.name}>
+                        <SelectItem key={ses.id} value={ses.id}>
                           {ses.name} {ses.isCurrent ? '(Active)' : ''}
                         </SelectItem>
                       ))
@@ -699,42 +885,73 @@ export function StudentManagement() {
 
           {/* Promote Class Block */}
           <div className="space-y-3 pt-2">
-            <h4 className="text-xs font-bold text-slate-800 uppercase tracking-wider">Promote Class</h4>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <h4 className="text-xs font-bold text-slate-800 uppercase tracking-wider">Class &amp; Action</h4>
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
               <div className="space-y-1.5">
-                <Label className="text-xs font-semibold text-slate-700">Select Current Class</Label>
-                <Select value={currentClass} onValueChange={setCurrentClass}>
+                <Label className="text-xs font-semibold text-slate-700">Source Class</Label>
+                <Select value={currentClass} onValueChange={(v) => { setCurrentClass(v); setCurrentSectionFilter('all'); }}>
                   <SelectTrigger className="h-10 text-xs rounded-xl border-slate-200">
                     <SelectValue placeholder="Select Current Class" />
                   </SelectTrigger>
                   <SelectContent>
-                    {(liveClasses.length > 0 ? liveClasses.map((c) => c.grade || c.name) : GRADES).map((g) => (
-                      <SelectItem key={g} value={g}>{g}</SelectItem>
+                    {(liveClasses.length > 0 ? liveClasses.map((c) => ({ id: c.id, label: c.name })) : GRADES.map((g) => ({ id: g, label: g }))).map((c) => (
+                      <SelectItem key={c.id} value={c.id}>{c.label}</SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
               </div>
               <div className="space-y-1.5">
-                <Label className="text-xs font-semibold text-slate-700">Select Next Class</Label>
-                <Select value={nextClass} onValueChange={setNextClass}>
+                <Label className="text-xs font-semibold text-slate-700">Source Section</Label>
+                <Select value={currentSectionFilter} onValueChange={setCurrentSectionFilter}>
+                  <SelectTrigger className="h-10 text-xs rounded-xl border-slate-200">
+                    <SelectValue placeholder="All Sections" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All Sections</SelectItem>
+                    {(promotionSourceClass?.sections || []).map((sec: any) => (
+                      <SelectItem key={sec.id} value={sec.id}>Section {sec.name}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1.5">
+                <Label className="text-xs font-semibold text-slate-700">Action</Label>
+                <Select value={promotionAction} onValueChange={(v) => setPromotionAction(v as any)}>
+                  <SelectTrigger className="h-10 text-xs rounded-xl border-slate-200">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="PROMOTE">Promote to Next Class</SelectItem>
+                    <SelectItem value="RETAIN">Retain in Current Class</SelectItem>
+                    <SelectItem value="GRADUATE">Graduate (Mark Alumni)</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1.5">
+                <Label className="text-xs font-semibold text-slate-700">Target Class</Label>
+                <Select
+                  value={promotionAction === 'GRADUATE' ? 'GRADUATED' : nextClass}
+                  onValueChange={setNextClass}
+                  disabled={promotionAction === 'RETAIN' || promotionAction === 'GRADUATE'}
+                >
                   <SelectTrigger className="h-10 text-xs rounded-xl border-slate-200">
                     <SelectValue placeholder="Select Next Class" />
                   </SelectTrigger>
                   <SelectContent>
-                    {(liveClasses.length > 0 ? liveClasses.map((c) => c.grade || c.name) : GRADES).map((g) => (
-                      <SelectItem key={g} value={g}>{g}</SelectItem>
+                    {(liveClasses.length > 0 ? liveClasses.map((c) => ({ id: c.id, label: c.name })) : GRADES.map((g) => ({ id: g, label: g }))).map((c) => (
+                      <SelectItem key={c.id} value={c.id}>{c.label}</SelectItem>
                     ))}
-                    <SelectItem value="Graduated">Graduated / Passed Out</SelectItem>
+                    <SelectItem value="GRADUATED">Graduated / Passed Out (Alumni)</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
             </div>
           </div>
 
-          {/* Checkboxes / Options */}
-          <div className="space-y-3 pt-2">
+          {/* Options */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2">
             <div className="space-y-1.5">
-              <Label className="text-xs font-semibold text-slate-700 block">Allot Same Section?</Label>
+              <Label className="text-xs font-semibold text-slate-700 block">Allot Same Section Name?</Label>
               <div className="flex items-center gap-4">
                 <label className="flex items-center gap-1.5 text-xs text-slate-700 cursor-pointer">
                   <input type="checkbox" checked={allotSameSection} onChange={(e) => setAllotSameSection(e.target.checked)} className="rounded text-indigo-600 focus:ring-indigo-500" />
@@ -742,37 +959,111 @@ export function StudentManagement() {
                 </label>
                 <label className="flex items-center gap-1.5 text-xs text-slate-700 cursor-pointer">
                   <input type="checkbox" checked={!allotSameSection} onChange={(e) => setAllotSameSection(!e.target.checked)} className="rounded text-indigo-600 focus:ring-indigo-500" />
-                  No
+                  No (First section)
                 </label>
               </div>
             </div>
 
             <div className="space-y-1.5">
-              <Label className="text-xs font-semibold text-slate-700 block">Allot Same Roll Number?</Label>
+              <Label className="text-xs font-semibold text-slate-700 block">Roll Number Behavior</Label>
               <div className="flex items-center gap-4">
                 <label className="flex items-center gap-1.5 text-xs text-slate-700 cursor-pointer">
                   <input type="checkbox" checked={allotSameRoll} onChange={(e) => setAllotSameRoll(e.target.checked)} className="rounded text-indigo-600 focus:ring-indigo-500" />
-                  Yes
+                  Keep Same
                 </label>
                 <label className="flex items-center gap-1.5 text-xs text-slate-700 cursor-pointer">
                   <input type="checkbox" checked={!allotSameRoll} onChange={(e) => setAllotSameRoll(!e.target.checked)} className="rounded text-indigo-600 focus:ring-indigo-500" />
-                  No
+                  Re-Number Sequential
                 </label>
               </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label className="text-xs font-semibold text-slate-700 block">Fee Dues Handling</Label>
+              <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer pt-0.5">
+                <input type="checkbox" checked={carryForwardDues} onChange={(e) => setCarryForwardDues(e.target.checked)} className="rounded text-indigo-600 focus:ring-indigo-500" />
+                Carry forward unpaid balances
+              </label>
             </div>
           </div>
 
           {/* Action Button */}
           <div className="pt-4">
             <Button
+              disabled={promoteMutation.isPending}
               onClick={handlePromoteStudents}
               className="gradient-indigo text-white font-semibold rounded-xl h-10 px-6 text-xs transition-all shadow-colored-indigo hover:scale-[1.02]"
             >
-              Promote Students
+              {promoteMutation.isPending ? 'Processing...' : `Execute ${promotionAction === 'GRADUATE' ? 'Graduation' : promotionAction === 'RETAIN' ? 'Retention' : 'Promotion'} (${promotionMatchingStudents.length})`}
             </Button>
           </div>
         </div>
       )}
+
+      {/* Auto-Assign Roll Numbers Dialog */}
+      <Dialog open={isAutoRollOpen} onOpenChange={setIsAutoRollOpen}>
+        <DialogContent className="sm:max-w-md rounded-2xl">
+          <DialogHeader>
+            <DialogTitle className="text-slate-900 text-base font-bold">Auto-Assign Sequential Roll Numbers</DialogTitle>
+            <DialogDescription className="text-xs text-slate-500">
+              Automatically number active students in a class &amp; section alphabetically or by admission number.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3 py-2">
+            <div className="space-y-1">
+              <Label className="text-xs font-semibold">Class</Label>
+              <Select value={rollClassId} onValueChange={(v) => { setRollClassId(v); setRollSectionId('all'); }}>
+                <SelectTrigger className="h-9 text-xs rounded-xl">
+                  <SelectValue placeholder="Select Class" />
+                </SelectTrigger>
+                <SelectContent>
+                  {liveClasses.map((c) => (
+                    <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs font-semibold">Section</Label>
+              <Select value={rollSectionId} onValueChange={setRollSectionId}>
+                <SelectTrigger className="h-9 text-xs rounded-xl">
+                  <SelectValue placeholder="All Sections" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All Sections in Class</SelectItem>
+                  {(liveClasses.find((c) => c.id === rollClassId)?.sections || []).map((s: any) => (
+                    <SelectItem key={s.id} value={s.id}>Section {s.name}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold">Order By</Label>
+                <Select value={rollSortBy} onValueChange={(v) => setRollSortBy(v as any)}>
+                  <SelectTrigger className="h-9 text-xs rounded-xl">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="NAME">Alphabetical (Name)</SelectItem>
+                    <SelectItem value="ADMISSION_NO">Admission No</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold">Optional Prefix</Label>
+                <Input value={rollPrefix} onChange={(e) => setRollPrefix(e.target.value)} placeholder="e.g. 10A-" className="h-9 text-xs rounded-xl" />
+              </div>
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setIsAutoRollOpen(false)} className="rounded-xl h-9 text-xs">Cancel</Button>
+            <Button disabled={autoRollMutation.isPending} onClick={handleRunAutoRoll} className="rounded-xl h-9 text-xs gradient-indigo text-white">
+              {autoRollMutation.isPending ? 'Assigning...' : 'Assign Roll Numbers'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Delete Confirmation Dialog */}
       <Dialog open={isDeleteDialogOpen} onOpenChange={setIsDeleteDialogOpen}>

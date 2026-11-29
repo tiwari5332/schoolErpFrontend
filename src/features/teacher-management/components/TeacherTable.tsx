@@ -4,7 +4,7 @@ import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { Eye, Edit, Trash2, Inbox } from "lucide-react";
+import { Eye, Edit, Trash2, Inbox, CreditCard } from "lucide-react";
 import { 
   Pagination, 
   PaginationContent, 
@@ -14,6 +14,7 @@ import {
   PaginationPrevious 
 } from "@/components/ui/pagination";
 import { Teacher } from '../constants';
+import { StaffIdCardModal } from './StaffIdCardModal';
 
 interface TeacherTableProps {
   teachers: Teacher[];
@@ -25,6 +26,7 @@ interface TeacherTableProps {
 export function TeacherTable({ teachers = [], onViewTeacher, onEditTeacher, onDeleteTeacher }: TeacherTableProps) {
   const safeTeachers = Array.isArray(teachers) ? teachers : [];
   const [currentPage, setCurrentPage] = useState(1);
+  const [idCardTeacher, setIdCardTeacher] = useState<Teacher | null>(null);
   const itemsPerPage = 8;
 
   const totalPages = Math.max(1, Math.ceil(safeTeachers.length / itemsPerPage));
@@ -161,6 +163,15 @@ export function TeacherTable({ teachers = [], onViewTeacher, onEditTeacher, onDe
                         <Button 
                           variant="ghost" 
                           size="sm" 
+                          className="h-8 w-8 p-0 hover:bg-emerald-50 text-emerald-600 rounded-lg transition-all"
+                          onClick={() => setIdCardTeacher(teacher)}
+                          title="Staff ID Card"
+                        >
+                          <CreditCard className="h-4 w-4" />
+                        </Button>
+                        <Button 
+                          variant="ghost" 
+                          size="sm" 
                           className="h-8 w-8 p-0 hover:bg-cyan-50 text-cyan-600 rounded-lg transition-all"
                           onClick={() => onEditTeacher(teacher)}
                           title="Edit Teacher"
@@ -221,6 +232,11 @@ export function TeacherTable({ teachers = [], onViewTeacher, onEditTeacher, onDe
           </div>
         )}
       </CardContent>
+      <StaffIdCardModal
+        teacher={idCardTeacher}
+        isOpen={Boolean(idCardTeacher)}
+        onClose={() => setIdCardTeacher(null)}
+      />
     </Card>
   );
 }

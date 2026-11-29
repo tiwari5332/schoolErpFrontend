@@ -11,9 +11,17 @@ interface TeacherFiltersProps {
   onSearchChange: (value: string) => void;
   selectedDepartment: string;
   onDepartmentChange: (value: string) => void;
+  departments?: string[];
 }
 
-export function TeacherFilters({ searchTerm, onSearchChange, selectedDepartment, onDepartmentChange }: TeacherFiltersProps) {
+export function TeacherFilters({
+  searchTerm,
+  onSearchChange,
+  selectedDepartment,
+  onDepartmentChange,
+  departments,
+}: TeacherFiltersProps) {
+  const deptOptions = Array.isArray(departments) && departments.length > 0 ? departments : DEPARTMENTS;
   return (
     <Card className="border border-indigo-100/70 shadow-md bg-white rounded-2xl">
       <CardContent className="p-4 sm:p-5">
@@ -41,7 +49,7 @@ export function TeacherFilters({ searchTerm, onSearchChange, selectedDepartment,
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">All Departments</SelectItem>
-                {DEPARTMENTS.map(dept => (
+                {deptOptions.map(dept => (
                   <SelectItem key={dept} value={dept}>{dept}</SelectItem>
                 ))}
               </SelectContent>

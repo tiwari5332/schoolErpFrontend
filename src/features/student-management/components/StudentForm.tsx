@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from "../../../components/ui/card";
 import { Button } from "../../../components/ui/button";
 import { Input } from "../../../components/ui/input";
@@ -23,10 +23,17 @@ import {
   FileText,
   CheckCircle2,
   FileUp,
-  Camera
+  Camera,
+  Sparkles,
+  HeartPulse,
+  ShieldCheck
 } from "lucide-react";
-import { GRADES, BLOOD_GROUPS, GENDERS, RELATIONS, Student } from '../constant';
+import { GRADES, BLOOD_GROUPS, GENDERS, STATUSES, Student } from '../constant';
 import { STUDENT_FIELD_KEYS, buildStudentPayload } from '../constant/studentKeys';
+import { useClassesQuery } from '@/api/queries/useAcademicQuery';
+import { useSessions } from '@/features/academic-sessions/hooks/useSessions';
+import studentService from '@/api/services/studentService';
+import httpClient from '@/api/httpClient';
 
 interface StudentFormProps {
   student?: Student; // If provided, form is in edit mode
@@ -37,59 +44,89 @@ interface StudentFormProps {
 const STEP_ITEMS: StepItem[] = [
   { id: 'profile', label: 'Student Profile', subtitle: 'Personal & Photo Details', icon: User },
   { id: 'academic', label: 'Academic Details', subtitle: 'Class, Section & Reg', icon: GraduationCap },
-  { id: 'personal', label: 'Personal & Address', subtitle: 'Location & Religion', icon: MapPin },
-  { id: 'family', label: 'Family & History', subtitle: 'Parent & Previous School', icon: Users },
+  { id: 'personal', label: 'Personal & Address', subtitle: 'Location, Health & IDs', icon: MapPin },
+  { id: 'family', label: 'Family & History', subtitle: 'Parent & Portal Access', icon: Users },
   { id: 'documents', label: 'Identity & Docs', subtitle: 'Upload Certificates', icon: FileText },
 ];
 
+interface UploadedDocDraft {
+  key: string;
+  label: string;
+  name: string;
+  type: string;
+  sizeBytes: number;
+  fileData: string;
+}
+
 export function StudentForm({ student, onClose, onSave }: StudentFormProps) {
   const isEditMode = !!student;
+  const { classes: liveClasses } = useClassesQuery();
+  const { sessions: liveSessions } = useSessions();
   const [currentStep, setCurrentStep] = useState<number>(0);
-  const [profileImage, setProfileImage] = useState<string>(student?.avatar || '');
-  const [signatureImage, setSignatureImage] = useState<string>('');
-  const [documents, setDocuments] = useState<{ [key: string]: string }>({});
+  const [profileImage, setProfileImage] = useState<string>(student?.avatar || student?.photoUrl || '');
+  const [signatureImage, setSignatureImage] = useState<string>(student?.signatureImage || '');
+  const [documents, setDocuments] = useState<Record<string, UploadedDocDraft>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [isGeneratingAdmNo, setIsGeneratingAdmNo] = useState(false);
+
+  const photoInputRef = useRef<HTMLInputElement | null>(null);
+  const sigInputRef = useRef<HTMLInputElement | null>(null);
+
+  const defaultSessionId = useMemo(() => {
+    if (student?.sessionId) return student.sessionId;
+    const cur = liveSessions.find((s) => s.isCurrent);
+    return cur?.id || liveSessions[0]?.id || '2025-2026';
+  }, [student?.sessionId, liveSessions]);
 
   const [formData, setFormData] = useState({
     // Step 1: STUDENT PROFILE
     studentName: student?.name || '',
     email: student?.email || '',
     altEmail: student?.altEmail || '',
-    smsContactNumber: student?.smsContactNumber || '+91 88788 77677',
-    studentPhoneNumber: student?.phone || '',
-    dateOfBirth: student?.dateOfBirth || '',
-    gender: student?.gender || '',
+    smsContactNumber: student?.smsContactNumber || student?.guardianPhone || '',
+    studentPhoneNumber: student?.studentPhoneNumber || student?.phone || '',
+    dateOfBirth: student?.dateOfBirth || student?.dob || '',
+    gender: student?.gender ? (String(student.gender).charAt(0).toUpperCase() + String(student.gender).slice(1).toLowerCase()) : '',
 
     // Step 2: ACADEMIC DETAILS
-    academicYear: student?.academicYear || '2024-2025',
-    admissionNumber: student?.id || '',
+    academicYear: student?.sessionId || student?.academicYear || '',
+    admissionNumber: student?.admissionNo || '',
+    classId: student?.classId || '',
     grade: student?.grade || '',
-    classSection: student?.class || '',
-    rollNumber: student?.rollNumber || '',
+    sectionId: student?.sectionId || '',
+    classSection: student?.class || student?.section || '',
+    rollNumber: student?.rollNo || student?.rollNumber || '',
     secondLanguage: student?.secondLanguage || '',
     admissionFormNumber: student?.admissionFormNumber || '',
     admissionRegNumber: student?.admissionRegNumber || '',
     tRegNo: student?.tRegNo || '',
     entranceRegNo: student?.entranceRegNo || '',
-    dateOfAdmission: student?.admissionDate || '',
+    dateOfAdmission: student?.admissionDate || new Date().toISOString().split('T')[0],
     status: student?.status || 'Active',
+    autoAssignFees: !isEditMode,
 
-    // Step 3: PERSONAL & ADDRESS
+    // Step 3: PERSONAL, HEALTH & ADDRESS
     bloodGroup: student?.bloodGroup || '',
     nationality: student?.nationality || 'Indian',
-    category: student?.category || 'General',
-    religion: student?.religion || 'Hindu',
+    category: student?.category ? String(student.category).charAt(0).toUpperCase() + String(student.category).slice(1).toLowerCase() : 'General',
+    religion: student?.religion || '',
     caste: student?.caste || '',
     aadharNumber: student?.aadharNumber || '',
-    currentAddress: student?.address || '',
+    currentAddress: typeof student?.address === 'string' ? student.address : (student?.rawAddress?.line1 || ''),
     city: student?.city || '',
     state: student?.state || '',
     pinCode: student?.pinCode || '',
-    isSameAddress: true,
-    permAddress: '',
-    permCity: '',
-    permState: '',
-    permPinCode: '',
+    isSameAddress: !student?.permAddress,
+    permAddress: student?.permAddress || '',
+    permCity: student?.permCity || '',
+    permState: student?.permState || '',
+    permPinCode: student?.permPinCode || '',
+    allergies: student?.medical?.allergies || '',
+    chronicConditions: student?.medical?.chronicConditions || '',
+    doctorName: student?.medical?.doctorName || '',
+    doctorPhone: student?.medical?.doctorPhone || '',
+    emergencyContactName: student?.medical?.emergencyContactName || '',
+    emergencyContactPhone: student?.medical?.emergencyContactPhone || '',
 
     // Step 4: FAMILY & HISTORY
     fatherName: student?.fatherName || student?.guardian || '',
@@ -101,10 +138,75 @@ export function StudentForm({ student, onClose, onSave }: StudentFormProps) {
     motherPhone: student?.motherPhone || '',
     motherEmail: student?.motherEmail || '',
     primaryGuardian: student?.primaryGuardian || 'Father',
+    createGuardianLogin: false,
+    createStudentLogin: false,
     prevSchoolName: student?.prevSchoolName || '',
     lastClassPassed: student?.lastClassPassed || '',
     tcNumber: student?.tcNumber || '',
   });
+
+  useEffect(() => {
+    if (!formData.academicYear && defaultSessionId) {
+      setFormData((prev) => ({ ...prev, academicYear: defaultSessionId }));
+    }
+  }, [defaultSessionId, formData.academicYear]);
+
+  // Auto-generate admission number if enabled in Settings & creating new student
+  useEffect(() => {
+    if (isEditMode || formData.admissionNumber) return;
+    httpClient
+      .get<any>('/api/settings/preferences')
+      .then((res) => {
+        const prefs = res.data?.data || res.data;
+        if (prefs?.autoGenerateAdmissionNo) {
+          studentService.getNextAdmissionNo().then((no) => {
+            if (no) setFormData((prev) => (prev.admissionNumber ? prev : { ...prev, admissionNumber: no }));
+          }).catch(() => {});
+        }
+      })
+      .catch(() => {});
+  }, [isEditMode]);
+
+  const classOptions = useMemo(() => {
+    if (liveClasses.length > 0) {
+      return liveClasses.map((c) => ({
+        id: c.id,
+        label: c.name || c.grade || 'Class',
+        sections: Array.isArray(c.sections) ? c.sections : [],
+      }));
+    }
+    return GRADES.map((g) => ({
+      id: g,
+      label: g,
+      sections: ['A', 'B', 'C', 'D'].map((s) => ({ id: s, name: s })),
+    }));
+  }, [liveClasses]);
+
+  const selectedClassOption = useMemo(() => {
+    return (
+      classOptions.find((c) => c.id === formData.classId || c.label === formData.grade) ||
+      null
+    );
+  }, [classOptions, formData.classId, formData.grade]);
+
+  const sectionOptions = useMemo(() => {
+    if (selectedClassOption && selectedClassOption.sections.length > 0) {
+      return selectedClassOption.sections;
+    }
+    return ['A', 'B', 'C', 'D', 'E'].map((s) => ({ id: s, name: s }));
+  }, [selectedClassOption]);
+
+  const handleAutoGenerateAdmissionNo = async () => {
+    try {
+      setIsGeneratingAdmNo(true);
+      const next = await studentService.getNextAdmissionNo();
+      if (next) handleInputChange('admissionNumber', next);
+    } catch {
+      handleInputChange('admissionNumber', `ADM-${new Date().getFullYear()}-${String(Math.floor(1000 + Math.random() * 9000))}`);
+    } finally {
+      setIsGeneratingAdmNo(false);
+    }
+  };
 
   const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -128,11 +230,24 @@ export function StudentForm({ student, onClose, onSave }: StudentFormProps) {
     }
   };
 
-  const handleFileUpload = (docKey: string, e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileUpload = (docKey: string, docLabel: string, e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (file) {
-      setDocuments((prev) => ({ ...prev, [docKey]: file.name }));
-    }
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      setDocuments((prev) => ({
+        ...prev,
+        [docKey]: {
+          key: docKey,
+          label: docLabel,
+          name: file.name,
+          type: file.type || 'application/pdf',
+          sizeBytes: file.size,
+          fileData: String(reader.result || ''),
+        },
+      }));
+    };
+    reader.readAsDataURL(file);
   };
 
   const handleInputChange = (field: string, value: any) => {
@@ -160,10 +275,10 @@ export function StudentForm({ student, onClose, onSave }: StudentFormProps) {
         newErrors.gender = 'Gender is required';
       }
     } else if (stepIdx === 1) {
-      if (!formData.grade) {
+      if (!formData.grade && !formData.classId) {
         newErrors.grade = 'Class is required';
       }
-      if (!formData.classSection) {
+      if (!formData.classSection && !formData.sectionId) {
         newErrors.classSection = 'Section is required';
       }
       if (!formData.admissionNumber.trim()) {
@@ -207,37 +322,65 @@ export function StudentForm({ student, onClose, onSave }: StudentFormProps) {
       }
     }
 
+    const uploadedInitialDocs = Object.values(documents).map((d) => ({
+      name: `${d.label} - ${d.name}`,
+      type: d.type,
+      fileData: d.fileData,
+      sizeBytes: d.sizeBytes,
+    }));
+
     const submittedStudent: Student = {
       ...student,
       ...formData,
       ...buildStudentPayload({
         ...student,
         ...formData,
-        [STUDENT_FIELD_KEYS.ID]: isEditMode ? (formData.admissionNumber || formData.id) : (formData.admissionNumber || `STU${Date.now()}`),
-        [STUDENT_FIELD_KEYS.NAME]: formData.studentName || formData.name,
+        [STUDENT_FIELD_KEYS.ID]: isEditMode ? student!.id : `STU${Date.now()}`,
+        [STUDENT_FIELD_KEYS.NAME]: formData.studentName || student?.name,
         [STUDENT_FIELD_KEYS.EMAIL]: formData.email,
         [STUDENT_FIELD_KEYS.GRADE]: formData.grade,
-        [STUDENT_FIELD_KEYS.CLASS]: formData.classSection || formData.class,
-        [STUDENT_FIELD_KEYS.SECTION]: formData.section || (formData.classSection ? formData.classSection.replace(/[0-9]/g, '') : 'A'),
-        [STUDENT_FIELD_KEYS.BATCH_CODE]: formData.batchCode || '2023-2024',
-        [STUDENT_FIELD_KEYS.ROLL_NO]: formData.rollNo || formData.admissionNumber,
-        [STUDENT_FIELD_KEYS.FATHER_NAME]: formData.fatherName || formData.guardian,
-        [STUDENT_FIELD_KEYS.PHONE]: formData.studentPhoneNumber || formData.smsContactNumber || formData.phone,
-        [STUDENT_FIELD_KEYS.ADDRESS]: formData.currentAddress ? `${formData.currentAddress}, ${formData.city}, ${formData.state} - ${formData.pinCode}` : formData.address,
+        [STUDENT_FIELD_KEYS.CLASS]: formData.classSection || student?.class,
+        [STUDENT_FIELD_KEYS.SECTION]: formData.classSection || student?.section || 'A',
+        [STUDENT_FIELD_KEYS.BATCH_CODE]: formData.academicYear,
+        [STUDENT_FIELD_KEYS.ROLL_NO]: formData.rollNumber,
+        [STUDENT_FIELD_KEYS.FATHER_NAME]: formData.fatherName || student?.guardian,
+        [STUDENT_FIELD_KEYS.PHONE]: formData.studentPhoneNumber || formData.smsContactNumber || student?.phone,
+        [STUDENT_FIELD_KEYS.ADDRESS]: formData.currentAddress,
         [STUDENT_FIELD_KEYS.STATUS]: formData.status || 'Active',
-        [STUDENT_FIELD_KEYS.ADMISSION_DATE]: formData.dateOfAdmission || formData.admissionDate,
-        [STUDENT_FIELD_KEYS.GUARDIAN]: formData.fatherName || formData.motherName || formData.guardian || 'Guardian',
+        [STUDENT_FIELD_KEYS.ADMISSION_DATE]: formData.dateOfAdmission || student?.admissionDate,
+        [STUDENT_FIELD_KEYS.GUARDIAN]: formData.fatherName || formData.motherName || student?.guardian || 'Guardian',
         [STUDENT_FIELD_KEYS.AVATAR]: profileImage,
         [STUDENT_FIELD_KEYS.FEE_STATUS]: student?.feeStatus || 'Pending',
-      })
+      }),
+      id: isEditMode ? student!.id : `STU${Date.now()}`,
+      admissionNo: formData.admissionNumber.trim(),
+      admissionNumber: formData.admissionNumber.trim(),
+      classId: formData.classId || selectedClassOption?.id,
+      sectionId: formData.sectionId,
+      sessionId: formData.academicYear,
+      photoUrl: profileImage || undefined,
+      signatureImage: signatureImage || undefined,
+      rollNumber: formData.rollNumber,
+      rollNo: formData.rollNumber,
+      medical: {
+        allergies: formData.allergies,
+        chronicConditions: formData.chronicConditions,
+        doctorName: formData.doctorName,
+        doctorPhone: formData.doctorPhone,
+        emergencyContactName: formData.emergencyContactName,
+        emergencyContactPhone: formData.emergencyContactPhone,
+      },
+      initialDocuments: uploadedInitialDocs.length > 0 ? uploadedInitialDocs : undefined,
+      createGuardianLogin: formData.createGuardianLogin,
+      createStudentLogin: formData.createStudentLogin,
+      autoAssignFees: !isEditMode && formData.autoAssignFees,
     } as Student;
 
     onSave(submittedStudent);
   };
 
-  const sections = ['A', 'B', 'C', 'D', 'E'];
   const languages = ['Hindi', 'English', 'Sanskrit', 'French', 'German', 'Spanish'];
-  const categories = ['General', 'OBC', 'SC', 'ST', 'Other'];
+  const categories = ['General', 'OBC', 'SC', 'ST', 'EWS', 'Other'];
 
   return (
     <div className="min-h-screen">
@@ -279,13 +422,17 @@ export function StudentForm({ student, onClose, onSave }: StudentFormProps) {
                     <div>
                       <h4 className="text-xs font-semibold text-slate-700">Student Photo</h4>
                       <p className="text-[11px] text-slate-400 mt-0.5 mb-2">Upload ID card photo (JPG/PNG)</p>
-                      <label htmlFor="photo-upload" className="cursor-pointer">
-                        <Button variant="outline" size="sm" type="button" className="h-8 text-xs gap-1.5 border-slate-200 text-slate-700 hover:bg-slate-100 rounded-lg px-3">
-                          <Upload className="h-3.5 w-3.5 text-indigo-600" />
-                          Photo Upload
-                        </Button>
-                        <input id="photo-upload" type="file" accept="image/*" onChange={handleImageUpload} className="hidden" />
-                      </label>
+                      <input ref={photoInputRef} id="photo-upload" type="file" accept="image/*" onChange={handleImageUpload} className="hidden" />
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        type="button"
+                        onClick={() => photoInputRef.current?.click()}
+                        className="h-8 text-xs gap-1.5 border-slate-200 text-slate-700 hover:bg-slate-100 rounded-lg px-3"
+                      >
+                        <Upload className="h-3.5 w-3.5 text-indigo-600" />
+                        Photo Upload
+                      </Button>
                     </div>
                   </div>
 
@@ -301,13 +448,17 @@ export function StudentForm({ student, onClose, onSave }: StudentFormProps) {
                     <div>
                       <h4 className="text-xs font-semibold text-slate-700">Student Signature</h4>
                       <p className="text-[11px] text-slate-400 mt-0.5 mb-2">Upload digital signature</p>
-                      <label htmlFor="sig-upload" className="cursor-pointer">
-                        <Button variant="outline" size="sm" type="button" className="h-8 text-xs gap-1.5 border-slate-200 text-slate-700 hover:bg-slate-100 rounded-lg px-3">
-                          <Upload className="h-3.5 w-3.5 text-indigo-600" />
-                          Upload Sig
-                        </Button>
-                        <input id="sig-upload" type="file" accept="image/*" onChange={handleSignatureUpload} className="hidden" />
-                      </label>
+                      <input ref={sigInputRef} id="sig-upload" type="file" accept="image/*" onChange={handleSignatureUpload} className="hidden" />
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        type="button"
+                        onClick={() => sigInputRef.current?.click()}
+                        className="h-8 text-xs gap-1.5 border-slate-200 text-slate-700 hover:bg-slate-100 rounded-lg px-3"
+                      >
+                        <Upload className="h-3.5 w-3.5 text-indigo-600" />
+                        Upload Sig
+                      </Button>
                     </div>
                   </div>
                 </div>
@@ -454,21 +605,64 @@ export function StudentForm({ student, onClose, onSave }: StudentFormProps) {
               <CardContent className="p-6 space-y-6">
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
 
+                  {/* Academic Session */}
+                  <div className="space-y-1.5">
+                    <Label htmlFor="academicYear" className="text-xs font-semibold text-slate-700">
+                      Academic Session
+                    </Label>
+                    <Select
+                      value={formData.academicYear}
+                      onValueChange={(val) => handleInputChange('academicYear', val)}
+                    >
+                      <SelectTrigger id="academicYear" className="h-10 text-sm">
+                        <SelectValue placeholder="Select Session" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {liveSessions.length > 0 ? (
+                          liveSessions.map((ses) => (
+                            <SelectItem key={ses.id} value={ses.id}>
+                              {ses.name} {ses.isCurrent ? '(Current)' : ''}
+                            </SelectItem>
+                          ))
+                        ) : (
+                          <>
+                            <SelectItem value="2025-2026">2025-2026</SelectItem>
+                            <SelectItem value="2026-2027">2026-2027</SelectItem>
+                          </>
+                        )}
+                      </SelectContent>
+                    </Select>
+                  </div>
+
                   {/* Class * */}
                   <div className="space-y-1.5">
                     <Label htmlFor="grade" className="text-xs font-semibold text-slate-700">
                       Class <span className="text-rose-500">*</span>
                     </Label>
                     <Select
-                      value={formData.grade}
-                      onValueChange={(val) => handleInputChange('grade', val)}
+                      value={selectedClassOption?.id || formData.classId || formData.grade}
+                      onValueChange={(val) => {
+                        const matched = classOptions.find((c) => c.id === val || c.label === val);
+                        setFormData((prev) => ({
+                          ...prev,
+                          classId: matched?.id || val,
+                          grade: matched?.label || val,
+                          sectionId: '',
+                          classSection: '',
+                        }));
+                        setErrors((prev) => {
+                          const copy = { ...prev };
+                          delete copy.grade;
+                          return copy;
+                        });
+                      }}
                     >
                       <SelectTrigger id="grade" className={cn("h-10 text-sm", errors.grade && "border-rose-500 ring-2 ring-rose-500/20")}>
                         <SelectValue placeholder="Select Class" />
                       </SelectTrigger>
                       <SelectContent>
-                        {GRADES.map((g) => (
-                          <SelectItem key={g} value={g}>{g}</SelectItem>
+                        {classOptions.map((c) => (
+                          <SelectItem key={c.id} value={c.id}>{c.label}</SelectItem>
                         ))}
                       </SelectContent>
                     </Select>
@@ -481,15 +675,30 @@ export function StudentForm({ student, onClose, onSave }: StudentFormProps) {
                       Section <span className="text-rose-500">*</span>
                     </Label>
                     <Select
-                      value={formData.classSection}
-                      onValueChange={(val) => handleInputChange('classSection', val)}
+                      value={
+                        sectionOptions.find((s: any) => s.id === formData.sectionId || s.name === formData.classSection)?.id ||
+                        formData.classSection
+                      }
+                      onValueChange={(val) => {
+                        const sec = sectionOptions.find((s: any) => s.id === val || s.name === val);
+                        setFormData((prev) => ({
+                          ...prev,
+                          sectionId: sec?.id || val,
+                          classSection: sec?.name || val,
+                        }));
+                        setErrors((prev) => {
+                          const copy = { ...prev };
+                          delete copy.classSection;
+                          return copy;
+                        });
+                      }}
                     >
                       <SelectTrigger id="classSection" className={cn("h-10 text-sm", errors.classSection && "border-rose-500 ring-2 ring-rose-500/20")}>
                         <SelectValue placeholder="Select Section" />
                       </SelectTrigger>
                       <SelectContent>
-                        {sections.map((s) => (
-                          <SelectItem key={s} value={s}>Section {s}</SelectItem>
+                        {sectionOptions.map((s: any) => (
+                          <SelectItem key={s.id} value={s.id}>Section {s.name}</SelectItem>
                         ))}
                       </SelectContent>
                     </Select>
@@ -503,7 +712,7 @@ export function StudentForm({ student, onClose, onSave }: StudentFormProps) {
                     </Label>
                     <Input
                       id="rollNumber"
-                      placeholder="e.g. 455464566"
+                      placeholder="e.g. 01 (optional — auto-assign available)"
                       value={formData.rollNumber}
                       onChange={(e) => handleInputChange('rollNumber', e.target.value)}
                       className="h-10 text-sm"
@@ -533,16 +742,30 @@ export function StudentForm({ student, onClose, onSave }: StudentFormProps) {
                   {/* Registration Number / Student ID */}
                   <div className="space-y-1.5">
                     <Label htmlFor="admissionNumber" className="text-xs font-semibold text-slate-700">
-                      Registration number / Student ID <span className="text-rose-500">*</span>
+                      Admission / Registration Number <span className="text-rose-500">*</span>
                     </Label>
-                    <Input
-                      id="admissionNumber"
-                      placeholder="Enter registration number / student id"
-                      value={formData.admissionNumber}
-                      onChange={(e) => handleInputChange('admissionNumber', e.target.value)}
-                      className={cn("h-10 text-sm", errors.admissionNumber && "border-rose-500 focus:ring-rose-500/20")}
-                    />
-                    <p className="text-[11px] text-slate-400">You can set autogenerate from Settings</p>
+                    <div className="flex gap-2">
+                      <Input
+                        id="admissionNumber"
+                        placeholder="e.g. ADM-SCH-2026-0001"
+                        value={formData.admissionNumber}
+                        onChange={(e) => handleInputChange('admissionNumber', e.target.value)}
+                        className={cn("h-10 text-sm flex-1", errors.admissionNumber && "border-rose-500 focus:ring-rose-500/20")}
+                      />
+                      {!isEditMode && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          disabled={isGeneratingAdmNo}
+                          onClick={handleAutoGenerateAdmissionNo}
+                          className="h-10 px-3 text-xs shrink-0 gap-1 border-indigo-200 text-indigo-700 hover:bg-indigo-50"
+                          title="Generate next sequential admission number"
+                        >
+                          <Sparkles className="h-3.5 w-3.5" />
+                          Auto
+                        </Button>
+                      )}
+                    </div>
                     {errors.admissionNumber && <p className="text-xs font-medium text-rose-500 mt-1">{errors.admissionNumber}</p>}
                   </div>
 
@@ -843,6 +1066,33 @@ export function StudentForm({ student, onClose, onSave }: StudentFormProps) {
                     </>
                   )}
 
+                  {/* Health & Emergency Info */}
+                  <div className="space-y-1.5 sm:col-span-2 lg:col-span-3 pt-4 border-t border-slate-100">
+                    <h4 className="text-xs font-bold uppercase tracking-wider text-rose-600 flex items-center gap-1.5">
+                      <HeartPulse className="h-4 w-4" /> Medical & Emergency Information
+                    </h4>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="allergies" className="text-xs font-semibold text-slate-700">Known Allergies</Label>
+                    <Input id="allergies" placeholder="e.g. Peanuts, Dust (or None)" value={formData.allergies} onChange={(e) => handleInputChange('allergies', e.target.value)} className="h-10 text-sm" />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="chronicConditions" className="text-xs font-semibold text-slate-700">Medical Conditions</Label>
+                    <Input id="chronicConditions" placeholder="e.g. Asthma, Eyeglasses" value={formData.chronicConditions} onChange={(e) => handleInputChange('chronicConditions', e.target.value)} className="h-10 text-sm" />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="emergencyContactPhone" className="text-xs font-semibold text-slate-700">Emergency Contact Phone</Label>
+                    <Input id="emergencyContactPhone" placeholder="Alternate emergency mobile" value={formData.emergencyContactPhone} onChange={(e) => handleInputChange('emergencyContactPhone', e.target.value)} className="h-10 text-sm" />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="doctorName" className="text-xs font-semibold text-slate-700">Family Doctor Name</Label>
+                    <Input id="doctorName" placeholder="Doctor name (optional)" value={formData.doctorName} onChange={(e) => handleInputChange('doctorName', e.target.value)} className="h-10 text-sm" />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="doctorPhone" className="text-xs font-semibold text-slate-700">Doctor Phone</Label>
+                    <Input id="doctorPhone" placeholder="Clinic phone (optional)" value={formData.doctorPhone} onChange={(e) => handleInputChange('doctorPhone', e.target.value)} className="h-10 text-sm" />
+                  </div>
+
                 </div>
               </CardContent>
             </Card>
@@ -855,7 +1105,7 @@ export function StudentForm({ student, onClose, onSave }: StudentFormProps) {
                 <div className="flex items-center gap-2">
                   <Users className="h-5 w-5 text-indigo-600" />
                   <CardTitle className="text-base font-bold text-slate-900 tracking-wide uppercase">
-                    FAMILY & HISTORY DETAILS
+                    FAMILY, PORTAL ACCESS & HISTORY
                   </CardTitle>
                 </div>
               </CardHeader>
@@ -872,8 +1122,11 @@ export function StudentForm({ student, onClose, onSave }: StudentFormProps) {
                     <Input id="fatherOccupation" placeholder="Enter occupation" value={formData.fatherOccupation} onChange={(e) => handleInputChange('fatherOccupation', e.target.value)} className="h-10 text-sm" />
                   </div>
                   <div className="space-y-1.5">
-                    <Label htmlFor="fatherPhone" className="text-xs font-semibold text-slate-700">Father Phone Number</Label>
-                    <Input id="fatherPhone" placeholder="Enter phone" value={formData.fatherPhone} onChange={(e) => handleInputChange('fatherPhone', e.target.value)} className="h-10 text-sm" />
+                    <Label htmlFor="fatherPhone" className="text-xs font-semibold text-slate-700">Father Phone & Email</Label>
+                    <div className="grid grid-cols-2 gap-2">
+                      <Input id="fatherPhone" placeholder="Phone" value={formData.fatherPhone} onChange={(e) => handleInputChange('fatherPhone', e.target.value)} className="h-10 text-sm" />
+                      <Input id="fatherEmail" type="email" placeholder="Email" value={formData.fatherEmail} onChange={(e) => handleInputChange('fatherEmail', e.target.value)} className="h-10 text-sm" />
+                    </div>
                   </div>
 
                   {/* Mother Details */}
@@ -886,15 +1139,18 @@ export function StudentForm({ student, onClose, onSave }: StudentFormProps) {
                     <Input id="motherOccupation" placeholder="Enter occupation" value={formData.motherOccupation} onChange={(e) => handleInputChange('motherOccupation', e.target.value)} className="h-10 text-sm" />
                   </div>
                   <div className="space-y-1.5">
-                    <Label htmlFor="motherPhone" className="text-xs font-semibold text-slate-700">Mother Phone Number</Label>
-                    <Input id="motherPhone" placeholder="Enter phone" value={formData.motherPhone} onChange={(e) => handleInputChange('motherPhone', e.target.value)} className="h-10 text-sm" />
+                    <Label htmlFor="motherPhone" className="text-xs font-semibold text-slate-700">Mother Phone & Email</Label>
+                    <div className="grid grid-cols-2 gap-2">
+                      <Input id="motherPhone" placeholder="Phone" value={formData.motherPhone} onChange={(e) => handleInputChange('motherPhone', e.target.value)} className="h-10 text-sm" />
+                      <Input id="motherEmail" type="email" placeholder="Email" value={formData.motherEmail} onChange={(e) => handleInputChange('motherEmail', e.target.value)} className="h-10 text-sm" />
+                    </div>
                   </div>
 
-                  {/* Primary Guardian */}
-                  <div className="space-y-1.5 sm:col-span-2 lg:col-span-3 pt-2">
+                  {/* Primary Guardian & Automation Toggles */}
+                  <div className="space-y-1.5">
                     <Label className="text-xs font-semibold text-slate-700 block">Primary Guardian</Label>
                     <Select value={formData.primaryGuardian} onValueChange={(val) => handleInputChange('primaryGuardian', val)}>
-                      <SelectTrigger className="h-10 text-sm w-64">
+                      <SelectTrigger className="h-10 text-sm">
                         <SelectValue placeholder="Select Primary Guardian" />
                       </SelectTrigger>
                       <SelectContent>
@@ -904,6 +1160,28 @@ export function StudentForm({ student, onClose, onSave }: StudentFormProps) {
                       </SelectContent>
                     </Select>
                   </div>
+
+                  {!isEditMode && (
+                    <div className="sm:col-span-2 p-3.5 rounded-xl bg-indigo-50/60 border border-indigo-100 space-y-2.5">
+                      <p className="text-xs font-bold text-indigo-800 flex items-center gap-1.5">
+                        <ShieldCheck className="h-4 w-4" /> Portal Login & Fee Automation
+                      </p>
+                      <div className="flex flex-wrap gap-4">
+                        <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                          <Checkbox checked={formData.createGuardianLogin} onCheckedChange={(c) => handleInputChange('createGuardianLogin', Boolean(c))} />
+                          Create Parent Portal Login (email credentials)
+                        </label>
+                        <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                          <Checkbox checked={formData.createStudentLogin} onCheckedChange={(c) => handleInputChange('createStudentLogin', Boolean(c))} />
+                          Create Student Login
+                        </label>
+                        <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                          <Checkbox checked={formData.autoAssignFees} onCheckedChange={(c) => handleInputChange('autoAssignFees', Boolean(c))} />
+                          Auto-Assign Class Fee Structure
+                        </label>
+                      </div>
+                    </div>
+                  )}
 
                   {/* Previous School History */}
                   <div className="space-y-1.5 sm:col-span-2 lg:col-span-3 pt-4 border-t border-slate-100">
@@ -961,8 +1239,15 @@ export function StudentForm({ student, onClose, onSave }: StudentFormProps) {
                         )}
                       </div>
                       {documents[doc.key] ? (
-                        <div className="text-xs text-indigo-600 font-medium truncate">
-                          {documents[doc.key]}
+                        <div className="flex items-center justify-between gap-2 text-xs text-indigo-600 font-medium">
+                          <span className="truncate">{documents[doc.key].name}</span>
+                          <button
+                            type="button"
+                            onClick={() => setDocuments((prev) => { const next = { ...prev }; delete next[doc.key]; return next; })}
+                            className="text-rose-500 hover:text-rose-700 shrink-0 text-[11px]"
+                          >
+                            Remove
+                          </button>
                         </div>
                       ) : (
                         <label className="cursor-pointer inline-flex items-center text-xs font-semibold text-indigo-600 hover:text-indigo-700">
@@ -970,7 +1255,7 @@ export function StudentForm({ student, onClose, onSave }: StudentFormProps) {
                           <input
                             type="file"
                             className="hidden"
-                            onChange={(e) => handleFileUpload(doc.key, e)}
+                            onChange={(e) => handleFileUpload(doc.key, doc.label, e)}
                           />
                         </label>
                       )}

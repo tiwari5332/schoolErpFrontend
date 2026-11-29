@@ -1,11 +1,15 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { FormStepper, StepItem } from "@/components/ui/FormStepper";
+import academicService from '@/api/services/academicService';
+import teacherService, { LeaveTemplateDTO, SalaryTemplateDTO } from '@/api/services/teacherService';
+import { DEPARTMENTS } from '../constants';
 import { 
   ArrowLeft, 
   ArrowRight,
@@ -20,22 +24,10 @@ import {
   AlertCircle
 } from "lucide-react";
 
-interface Teacher {
-  id: string;
-  name: string;
-  email: string;
-  phone: string;
-  subject: string;
-  department: string;
-  joiningDate: string;
-  status: string;
-  avatar: string;
-}
-
 interface TeacherFormProps {
-  teacher?: Teacher;
+  teacher?: any;
   onClose: () => void;
-  onSave: (teacherData: Teacher) => void;
+  onSave: (teacherData: any) => void;
 }
 
 const STEP_ITEMS: StepItem[] = [
@@ -48,45 +40,97 @@ const STEP_ITEMS: StepItem[] = [
 
 export function TeacherForm({ teacher, onClose, onSave }: TeacherFormProps) {
   const isEditMode = !!teacher;
+  const tAny: any = teacher || {};
   const [currentStep, setCurrentStep] = useState<number>(0);
-  const [profileImage, setProfileImage] = useState<string>(teacher?.avatar || '');
-  const [signatureImage, setSignatureImage] = useState<string>('');
+  const [profileImage, setProfileImage] = useState<string>(tAny.photoUrl || tAny.avatar || '');
+  const [signatureImage, setSignatureImage] = useState<string>(tAny.signatureImage || '');
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
+  const [departmentOptions, setDepartmentOptions] = useState<string[]>(DEPARTMENTS);
+  const [designationOptions, setDesignationOptions] = useState<string[]>([
+    'Teacher', 'Senior Teacher', 'Head Teacher', 'Assistant Teacher', 'Lab Assistant', 'Admin Officer',
+  ]);
+  const [employeeTypeOptions, setEmployeeTypeOptions] = useState<string[]>([
+    'Full Time', 'Part Time', 'Contract', 'Visiting Faculty',
+  ]);
+  const [salaryTemplateOptions, setSalaryTemplateOptions] = useState<SalaryTemplateDTO[]>([]);
+  const [leaveTemplateOptions, setLeaveTemplateOptions] = useState<LeaveTemplateDTO[]>([]);
+
+  const rawGender = String(tAny.gender || '').toUpperCase();
+  const initialGender = rawGender === 'FEMALE' ? 'Female' : rawGender === 'OTHER' ? 'Other' : rawGender === 'MALE' ? 'Male' : '';
 
   const [formData, setFormData] = useState({
-    // Employee Details
-    employeeName: teacher?.name || '',
-    email: teacher?.email || '',
-    phoneNumber: teacher?.phone || '',
-    dateOfBirth: '',
-    address: '',
-    emergencyNumber: '',
+    // Step 1: Staff Profile
+    employeeName: tAny.fullName || tAny.name || '',
+    email: tAny.email || '',
+    phoneNumber: tAny.phone || '',
+    dateOfBirth: tAny.dob || tAny.dateOfBirth || '',
+    gender: initialGender,
+    bloodGroup: tAny.bloodGroup || '',
+    address: tAny.address || '',
+    emergencyNumber: tAny.emergencyContact || tAny.emergencyNumber || '',
+    qualification: tAny.qualification || '',
+    experienceYears: tAny.experienceYears !== undefined && tAny.experienceYears !== null ? String(tAny.experienceYears) : '',
 
-    // Other Details
-    employeeCode: teacher?.id || '',
-    gender: '',
-    aadharNumber: '',
-    panNumber: '',
-    bankAccountNumber: '',
-    bank: '',
-    leaveTemplate: '',
-    startTime: '',
-    endTime: '',
+    // Step 2: Role & Department
+    employeeCode: tAny.employeeCode || (!isEditMode ? 'AUTO' : tAny.id || ''),
+    dateOfJoining: tAny.joiningDate || tAny.joinDate || new Date().toISOString().split('T')[0],
+    designation: tAny.designation || tAny.subject || '',
+    department: tAny.department || '',
+    employeeType: tAny.employeeType || 'Full Time',
+    status: tAny.status || 'Active',
+    createLogin: false,
 
-    // Role
-    dateOfJoining: teacher?.joiningDate || '',
-    salaryTemplate: '',
-    designation: teacher?.subject || '',
-    department: teacher?.department || '',
-    employeeType: 'Full-Time',
-    esiNumber: '',
-    pfNumber: '',
-    uanNumber: '',
+    // Step 3: Identity & Bank
+    aadharNumber: tAny.aadharNumber || '',
+    panNumber: tAny.panNumber || '',
+    bankAccountNumber: tAny.bankAccountNumber || '',
+    bank: tAny.bankName || tAny.bank || '',
+    ifscCode: tAny.ifscCode || '',
 
-    // Status
-    status: teacher?.status || 'Active'
+    // Step 4: Work Schedule & Salary
+    leaveTemplate: tAny.leaveTemplate || '',
+    salaryTemplate: tAny.salaryTemplate || '',
+    startTime: tAny.startTime || '08:00',
+    endTime: tAny.endTime || '15:30',
+
+    // Step 5: Statutory
+    esiNumber: tAny.esiNumber || '',
+    pfNumber: tAny.pfNumber || '',
+    uanNumber: tAny.uanNumber || '',
   });
+
+  useEffect(() => {
+    academicService
+      .getDepartments()
+      .then((depts) => {
+        const names = Array.from(new Set(depts.map((d) => d.name).filter(Boolean)));
+        if (names.length > 0) setDepartmentOptions(names);
+      })
+      .catch(() => {});
+
+    teacherService
+      .getStaffSettings()
+      .then((cfg) => {
+        if (Array.isArray(cfg?.designations) && cfg.designations.length > 0) {
+          setDesignationOptions(cfg.designations);
+        }
+        if (Array.isArray(cfg?.employeeTypes) && cfg.employeeTypes.length > 0) {
+          setEmployeeTypeOptions(cfg.employeeTypes);
+        }
+      })
+      .catch(() => {});
+
+    teacherService
+      .getSalaryTemplates()
+      .then((list) => setSalaryTemplateOptions(Array.isArray(list) ? list : []))
+      .catch(() => {});
+
+    teacherService
+      .getLeaveTemplates()
+      .then((list) => setLeaveTemplateOptions(Array.isArray(list) ? list : []))
+      .catch(() => {});
+  }, []);
 
   const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -218,25 +262,55 @@ export function TeacherForm({ teacher, onClose, onSave }: TeacherFormProps) {
       }
     }
 
-    const updatedTeacher: Teacher = {
-      id: isEditMode ? formData.employeeCode : (formData.employeeCode || `EMP${Date.now()}`),
-      name: formData.employeeName,
-      email: formData.email,
-      phone: formData.phoneNumber,
+    const updatedTeacher: any = {
+      id: isEditMode ? tAny.id : undefined,
+      employeeCode: formData.employeeCode.trim() || 'AUTO',
+      name: formData.employeeName.trim(),
+      email: formData.email.trim(),
+      phone: formData.phoneNumber.trim(),
+      dob: formData.dateOfBirth,
+      gender: formData.gender,
+      bloodGroup: formData.bloodGroup,
+      address: formData.address.trim(),
+      emergencyContact: formData.emergencyNumber.trim(),
+      qualification: formData.qualification.trim(),
+      experienceYears: formData.experienceYears ? Number(formData.experienceYears) : undefined,
       subject: formData.designation,
+      designation: formData.designation,
       department: formData.department,
+      employeeType: formData.employeeType,
       joiningDate: formData.dateOfJoining,
       status: formData.status,
-      avatar: profileImage
+      createLogin: !isEditMode && formData.createLogin,
+      aadharNumber: formData.aadharNumber.trim(),
+      panNumber: formData.panNumber.trim().toUpperCase(),
+      bankName: formData.bank.trim(),
+      bankAccountNumber: formData.bankAccountNumber.trim(),
+      ifscCode: formData.ifscCode.trim().toUpperCase(),
+      startTime: formData.startTime,
+      endTime: formData.endTime,
+      leaveTemplate: formData.leaveTemplate,
+      salaryTemplate: formData.salaryTemplate,
+      esiNumber: formData.esiNumber.trim(),
+      pfNumber: formData.pfNumber.trim(),
+      uanNumber: formData.uanNumber.trim(),
+      photoUrl: profileImage,
+      avatar: profileImage,
     };
 
     onSave(updatedTeacher);
   };
 
   const genders = ['Male', 'Female', 'Other'];
-  const departments = ['Science', 'Mathematics', 'English', 'Social Studies', 'Arts', 'Physical Education', 'Computer Science'];
-  const employeeTypes = ['Full-Time', 'Part-Time', 'Contract', 'Temporary'];
-  const designations = ['Teacher', 'Senior Teacher', 'Head Teacher', 'Assistant Teacher', 'Subject Expert'];
+  const departments = formData.department && !departmentOptions.includes(formData.department)
+    ? [formData.department, ...departmentOptions]
+    : departmentOptions;
+  const employeeTypes = formData.employeeType && !employeeTypeOptions.includes(formData.employeeType)
+    ? [formData.employeeType, ...employeeTypeOptions]
+    : employeeTypeOptions;
+  const designations = formData.designation && !designationOptions.includes(formData.designation)
+    ? [formData.designation, ...designationOptions]
+    : designationOptions;
   const statuses = ['Active', 'Inactive', 'On Leave'];
 
   return (
@@ -458,6 +532,51 @@ export function TeacherForm({ teacher, onClose, onSave }: TeacherFormProps) {
                   />
                 </div>
 
+                <div className="space-y-1.5">
+                  <Label htmlFor="bloodGroup" className="text-xs font-semibold text-slate-700">
+                    Blood Group
+                  </Label>
+                  <Select value={formData.bloodGroup} onValueChange={(v) => handleInputChange('bloodGroup', v)}>
+                    <SelectTrigger className="h-11 rounded-xl border-slate-200 text-xs focus:border-indigo-500">
+                      <SelectValue placeholder="Select blood group" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'].map((bg) => (
+                        <SelectItem key={bg} value={bg}>{bg}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label htmlFor="qualification" className="text-xs font-semibold text-slate-700">
+                    Highest Qualification
+                  </Label>
+                  <Input
+                    id="qualification"
+                    placeholder="e.g., M.Sc, B.Ed"
+                    value={formData.qualification}
+                    onChange={(e) => handleInputChange('qualification', e.target.value)}
+                    className="h-11 rounded-xl border-slate-200 text-xs focus:border-indigo-500 focus:ring-indigo-100"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label htmlFor="experienceYears" className="text-xs font-semibold text-slate-700">
+                    Teaching Experience (Years)
+                  </Label>
+                  <Input
+                    id="experienceYears"
+                    type="number"
+                    min="0"
+                    max="60"
+                    placeholder="e.g., 5"
+                    value={formData.experienceYears}
+                    onChange={(e) => handleInputChange('experienceYears', e.target.value)}
+                    className="h-11 rounded-xl border-slate-200 text-xs focus:border-indigo-500 focus:ring-indigo-100"
+                  />
+                </div>
+
                 <div className="space-y-1.5 md:col-span-3">
                   <Label htmlFor="address" className="text-xs font-semibold text-slate-700">
                     Complete Address
@@ -603,6 +722,24 @@ export function TeacherForm({ teacher, onClose, onSave }: TeacherFormProps) {
                     <p className="text-[11px] text-rose-500 font-medium">{errors.status}</p>
                   )}
                 </div>
+
+                {!isEditMode && (
+                  <div className="md:col-span-3 flex items-center gap-3 p-3.5 rounded-xl bg-indigo-50/60 border border-indigo-100">
+                    <Checkbox
+                      id="createLogin"
+                      checked={formData.createLogin}
+                      onCheckedChange={(checked) => handleInputChange('createLogin', Boolean(checked) as any)}
+                    />
+                    <div className="space-y-0.5">
+                      <Label htmlFor="createLogin" className="text-xs font-semibold text-slate-800 cursor-pointer">
+                        Create Staff Portal Login Account
+                      </Label>
+                      <p className="text-[11px] text-slate-500">
+                        Automatically provisions a Teacher portal user linked to this staff profile&apos;s email.
+                      </p>
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           )}
@@ -671,6 +808,19 @@ export function TeacherForm({ teacher, onClose, onSave }: TeacherFormProps) {
                     className="h-11 rounded-xl border-slate-200 text-xs focus:border-indigo-500 focus:ring-indigo-100"
                   />
                 </div>
+
+                <div className="space-y-1.5">
+                  <Label htmlFor="ifscCode" className="text-xs font-semibold text-slate-700">
+                    IFSC Code
+                  </Label>
+                  <Input
+                    id="ifscCode"
+                    placeholder="e.g., HDFC0001234"
+                    value={formData.ifscCode}
+                    onChange={(e) => handleInputChange('ifscCode', e.target.value)}
+                    className="h-11 rounded-xl border-slate-200 text-xs focus:border-indigo-500 focus:ring-indigo-100"
+                  />
+                </div>
               </div>
             </div>
           )}
@@ -716,28 +866,46 @@ export function TeacherForm({ teacher, onClose, onSave }: TeacherFormProps) {
 
                 <div className="space-y-1.5">
                   <Label htmlFor="leaveTemplate" className="text-xs font-semibold text-slate-700">
-                    Leave Template
+                    Leave Template / Policy
                   </Label>
-                  <Input
-                    id="leaveTemplate"
-                    placeholder="Standard Leave Template"
-                    value={formData.leaveTemplate}
-                    onChange={(e) => handleInputChange('leaveTemplate', e.target.value)}
-                    className="h-11 rounded-xl border-slate-200 text-xs focus:border-indigo-500 focus:ring-indigo-100"
-                  />
+                  <Select
+                    value={formData.leaveTemplate || 'NONE'}
+                    onValueChange={(value) => handleInputChange('leaveTemplate', value === 'NONE' ? '' : value)}
+                  >
+                    <SelectTrigger className="h-11 rounded-xl border-slate-200 text-xs focus:border-indigo-500">
+                      <SelectValue placeholder="Select leave template (or default school policy)" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="NONE">School Default Leave Policy</SelectItem>
+                      {leaveTemplateOptions.map((lt) => (
+                        <SelectItem key={lt.id} value={lt.name}>
+                          {lt.name} — {lt.totalAnnualDays} days/yr
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 </div>
 
                 <div className="space-y-1.5">
                   <Label htmlFor="salaryTemplate" className="text-xs font-semibold text-slate-700">
-                    Salary Template
+                    Salary Template / Pay Grade
                   </Label>
-                  <Input
-                    id="salaryTemplate"
-                    placeholder="Faculty Grade-A Template"
-                    value={formData.salaryTemplate}
-                    onChange={(e) => handleInputChange('salaryTemplate', e.target.value)}
-                    className="h-11 rounded-xl border-slate-200 text-xs focus:border-indigo-500 focus:ring-indigo-100"
-                  />
+                  <Select
+                    value={formData.salaryTemplate || 'NONE'}
+                    onValueChange={(value) => handleInputChange('salaryTemplate', value === 'NONE' ? '' : value)}
+                  >
+                    <SelectTrigger className="h-11 rounded-xl border-slate-200 text-xs focus:border-indigo-500">
+                      <SelectValue placeholder="Select salary template (or configure later)" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="NONE">Configure Later (Unassigned)</SelectItem>
+                      {salaryTemplateOptions.map((tpl) => (
+                        <SelectItem key={tpl.id} value={tpl.name}>
+                          {tpl.name} — ₹{Number(tpl.netSalary || 0).toLocaleString('en-IN')} net ({tpl.payType})
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 </div>
               </div>
             </div>
@@ -824,7 +992,7 @@ export function TeacherForm({ teacher, onClose, onSave }: TeacherFormProps) {
               {currentStep < STEP_ITEMS.length - 1 ? (
                 <Button
                   type="button"
-                  onClick={() => setCurrentStep(prev => prev + 1)}
+                  onClick={handleNextStep}
                   className="h-11 px-6 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white shadow-md shadow-indigo-200 text-xs font-semibold gap-2"
                 >
                   Next Step <ArrowRight className="h-4 w-4" />

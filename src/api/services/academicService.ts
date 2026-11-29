@@ -477,18 +477,23 @@ export const academicService = {
   },
 
   async promoteStudents(payload: {
-    fromClassId?: string;
-    fromSectionId: string;
+    fromSessionId?: string;
+    toSessionId: string;
+    fromClassId: string;
+    fromSectionId?: string;
     toClassId: string;
-    toSectionId: string;
+    toSectionId?: string;
     studentIds: string[];
-    action?: 'PROMOTE' | 'RETAIN';
+    action?: 'PROMOTE' | 'RETAIN' | 'GRADUATE';
+    allotSameSection?: boolean;
+    allotSameRoll?: boolean;
+    carryForwardDues?: boolean;
   }): Promise<any> {
     const res = await httpClient.post('/api/students/promotions', {
       ...payload,
       action: payload.action || 'PROMOTE',
     });
-    return res.data;
+    return res.data?.data || res.data;
   },
 
   // ----------------------------------------------------

@@ -2,22 +2,43 @@ import React, { useState } from 'react';
 import { Card, CardContent } from "../../../../components/ui/card";
 import { Badge } from "../../../../components/ui/badge";
 import { Button } from "../../../../components/ui/button";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../../../components/ui/select";
 import { Avatar, AvatarFallback, AvatarImage } from "../../../../components/ui/avatar";
 import { Star, CheckCircle, User, Calendar, Mail, Phone, Users, FileText, ShieldCheck, Award } from "lucide-react";
 import { Student } from '../../constant';
 import { StudentTcModal } from '../StudentTcModal';
 import { StudentIdCardModal } from '../StudentIdCardModal';
 import { StudentReportCardModal } from '../StudentReportCardModal';
+import { useUpdateStudentStatus } from '@/api/queries/useStudentsQuery';
+import { toast } from '@/components/ui/Toast';
 
 interface StudentDetailHeaderProps {
   student: Student;
   onClose: () => void;
+  onStatusUpdated?: (newStatus: string) => void;
 }
 
-export function StudentDetailHeader({ student, onClose }: StudentDetailHeaderProps) {
+export function StudentDetailHeader({ student, onClose, onStatusUpdated }: StudentDetailHeaderProps) {
   const [isTcOpen, setIsTcOpen] = useState(false);
   const [isIdCardOpen, setIsIdCardOpen] = useState(false);
   const [isReportCardOpen, setIsReportCardOpen] = useState(false);
+  const [currentStatus, setCurrentStatus] = useState<string>(student.status || 'Active');
+  const statusMutation = useUpdateStudentStatus();
+
+  const handleStatusChange = async (val: string) => {
+    const apiStatus = val.toUpperCase() as 'ACTIVE' | 'INACTIVE' | 'TRANSFERRED' | 'ALUMNI' | 'SUSPENDED';
+    try {
+      await statusMutation.mutateAsync({
+        id: student.id,
+        payload: { status: apiStatus },
+      });
+      setCurrentStatus(val);
+      onStatusUpdated?.(val);
+      toast.success(`Student status updated to ${val}.`);
+    } catch (e: any) {
+      toast.error(e?.response?.data?.error?.message || 'Failed to update status.');
+    }
+  };
 
   return (
     <>
@@ -25,10 +46,10 @@ export function StudentDetailHeader({ student, onClose }: StudentDetailHeaderPro
       <div className="absolute inset-0 bg-gradient-to-r from-indigo-50/50 to-purple-50/50"></div>
       <div className="absolute top-0 right-0 w-32 h-32 bg-indigo-100 rounded-full -translate-y-16 translate-x-16 opacity-20"></div>
       <CardContent className="p-8 relative">
-        <div className="flex items-start justify-between mb-6">
+        <div className="flex flex-wrap items-start justify-between gap-4 mb-6">
           <div className="flex items-center gap-6">
             <Avatar className="h-24 w-24 ring-4 ring-indigo-100">
-              <AvatarImage src={student.avatar} />
+              <AvatarImage src={student.avatar || student.photoUrl} />
               <AvatarFallback className="gradient-indigo text-white text-2xl font-medium">
                 {student.name.split(' ').map(n => n[0]).join('')}
               </AvatarFallback>
@@ -37,24 +58,41 @@ export function StudentDetailHeader({ student, onClose }: StudentDetailHeaderPro
               <h2 className="text-3xl font-bold bg-gradient-to-r from-indigo-700 to-purple-700 bg-clip-text text-transparent mb-2">
                 {student.name}
               </h2>
-              <div className="flex items-center gap-4 mb-3">
+              <div className="flex flex-wrap items-center gap-3 mb-3">
                 <Badge className="bg-indigo-100 text-indigo-800 border-indigo-200 gap-1 px-3 py-1.5">
                   <Star className="h-3 w-3" />
-                  {student.grade} - {student.class}
+                  {student.grade} - Sec {student.class}
                 </Badge>
                 <Badge className="bg-emerald-100 text-emerald-800 border-emerald-200 gap-1 px-3 py-1.5">
                   <CheckCircle className="h-3 w-3" />
-                  {student.status}
+                  {currentStatus}
                 </Badge>
+                <Select value={currentStatus} onValueChange={handleStatusChange} disabled={statusMutation.isPending}>
+                  <SelectTrigger className="h-7 w-[135px] text-xs rounded-lg bg-white border-slate-200">
+                    <SelectValue placeholder="Change status" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="Active">Active</SelectItem>
+                    <SelectItem value="Inactive">Inactive</SelectItem>
+                    <SelectItem value="Suspended">Suspended</SelectItem>
+                    <SelectItem value="Alumni">Alumni</SelectItem>
+                    <SelectItem value="Transferred">Transferred</SelectItem>
+                  </SelectContent>
+                </Select>
               </div>
-              <div className="text-sm text-slate-600 space-y-1">
+              <div className="text-sm text-slate-600 flex flex-wrap gap-x-5 gap-y-1">
                 <div className="flex items-center gap-2">
                   <User className="h-4 w-4 text-slate-400" />
-                  <span>Student ID: {student.id}</span>
+                  <span>Admission No: <strong className="text-slate-800">{student.admissionNo || student.id}</strong></span>
                 </div>
+                {student.rollNo && (
+                  <div className="flex items-center gap-1">
+                    <span>Roll No: <strong className="text-slate-800">{student.rollNo}</strong></span>
+                  </div>
+                )}
                 <div className="flex items-center gap-2">
                   <Calendar className="h-4 w-4 text-slate-400" />
-                  <span>Admission: {new Date(student.admissionDate).toLocaleDateString()}</span>
+                  <span>Admission: {student.admissionDate ? new Date(student.admissionDate).toLocaleDateString() : '—'}</span>
                 </div>
               </div>
             </div>

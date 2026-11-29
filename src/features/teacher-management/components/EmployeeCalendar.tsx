@@ -29,13 +29,13 @@ export function EmployeeCalendar({ teachers }: EmployeeCalendarProps) {
     httpClient
       .get<any>('/api/calendar/events', { params: { month: monthStr } })
       .then((res) => {
-        const items = res.data?.data?.items || res.data?.items || [];
+        const items = res.data?.data?.events || res.data?.events || res.data?.data?.items || res.data?.items || [];
         setCalendarEvents(Array.isArray(items) ? items : []);
       })
       .catch(() => setCalendarEvents([]));
 
     httpClient
-      .get<any>('/api/staff/leaves', { params: { status: 'APPROVED', pageSize: 100 } })
+      .get<any>('/api/leaves', { params: { status: 'APPROVED', pageSize: 100 } })
       .then((res) => {
         const items = res.data?.data?.items || res.data?.items || [];
         setApprovedLeaves(Array.isArray(items) ? items : []);

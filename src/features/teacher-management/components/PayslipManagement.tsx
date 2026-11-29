@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Button } from "@/components/ui/button";
@@ -6,7 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
-import { Search, FileText, Download, PlayCircle, Eye, Building2 } from "lucide-react";
+import { Search, FileText, Download, PlayCircle, Eye, Building2, CheckCircle2, Loader2, CalendarClock } from "lucide-react";
 import {
   Pagination,
   PaginationContent,
@@ -16,7 +16,8 @@ import {
   PaginationPrevious
 } from "@/components/ui/pagination";
 import { Teacher } from '../constants';
-import { parseSalaryGrade } from '@/api/services/teacherService';
+import teacherService, { getStaffCompensation, PayrollConfigDTO, PayrollRunDTO } from '@/api/services/teacherService';
+import httpClient from '@/api/httpClient';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { toast } from '@/components/ui/Toast';
@@ -25,34 +26,65 @@ interface PayslipManagementProps {
   teachers: Teacher[];
 }
 
-interface GeneratedPayslip {
-  id: string;
-  teacherId: string;
-  month: string;
-  basicPay: number;
-  allowances: number;
-  deductions: number;
-  netSalary: number;
-  status: 'Generated' | 'Paid';
-  generatedDate: string;
-}
-
 export function PayslipManagement({ teachers }: PayslipManagementProps) {
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedMonth, setSelectedMonth] = useState(new Date().toISOString().slice(0, 7)); // YYYY-MM
-  const [payslips, setPayslips] = useState<GeneratedPayslip[]>([]);
-  const [selectedPayslip, setSelectedPayslip] = useState<{ teacher: Teacher, payslip: GeneratedPayslip } | null>(null);
+  const [payslips, setPayslips] = useState<PayrollRunDTO[]>([]);
+  const [calendarMeta, setCalendarMeta] = useState<{ totalWorkingDays: number; holidayDays: number; weeklyOffDays: number } | null>(null);
+  const [scheduleInfo, setScheduleInfo] = useState<{
+    payrollConfig: PayrollConfigDTO;
+    nextRunDate: string;
+    nextTargetMonth: string;
+    lastAutoRun: { month: string; triggerDate: string; generatedCount: number; ranAt: string } | null;
+  } | null>(null);
+  const [schoolName, setSchoolName] = useState('School Administration');
+  const [loading, setLoading] = useState(false);
+  const [running, setRunning] = useState(false);
+  const [payingId, setPayingId] = useState<string | null>(null);
+  const [selectedPayslip, setSelectedPayslip] = useState<{ teacher: Teacher; payslip: PayrollRunDTO } | null>(null);
   const [isViewingPayslip, setIsViewingPayslip] = useState(false);
+
+  const loadPayslips = async (month: string) => {
+    try {
+      setLoading(true);
+      const list = await teacherService.getPayrollRuns({ month });
+      setPayslips(Array.isArray(list) ? list : []);
+    } catch {
+      setPayslips([]);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadPayslips(selectedMonth);
+  }, [selectedMonth]);
+
+  useEffect(() => {
+    httpClient
+      .get<any>('/api/settings/school')
+      .then((res) => {
+        const s = res.data?.data || res.data;
+        if (s?.name) setSchoolName(s.name);
+      })
+      .catch(() => {});
+
+    teacherService
+      .getPayrollSchedule()
+      .then((sched) => setScheduleInfo(sched))
+      .catch(() => {});
+  }, []);
 
   const filteredTeachers = teachers.filter(teacher =>
     teacher.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    teacher.id.toLowerCase().includes(searchTerm.toLowerCase())
+    teacher.id.toLowerCase().includes(searchTerm.toLowerCase()) ||
+    String((teacher as any).employeeCode || '').toLowerCase().includes(searchTerm.toLowerCase())
   );
 
   const [currentPage, setCurrentPage] = useState(1);
-  const itemsPerPage = 5;
+  const itemsPerPage = 7;
 
-  const totalPages = Math.ceil(filteredTeachers.length / itemsPerPage);
+  const totalPages = Math.max(1, Math.ceil(filteredTeachers.length / itemsPerPage));
   const startIndex = (currentPage - 1) * itemsPerPage;
   const endIndex = Math.min(startIndex + itemsPerPage, filteredTeachers.length);
   const paginatedTeachers = filteredTeachers.slice(startIndex, endIndex);
@@ -61,64 +93,90 @@ export function PayslipManagement({ teachers }: PayslipManagementProps) {
     return new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(amount);
   };
 
-  const handleGeneratePayroll = () => {
-    const newPayslips = teachers.map(t => {
-      const s = parseSalaryGrade((t as any).salaryGrade);
-      const basic = s.basicPay;
-      const allows = s.hra + s.allowances;
-      const deducts = s.pf + s.tax;
+  const handleGeneratePayroll = async () => {
+    try {
+      setRunning(true);
+      const result = await teacherService.generatePayrollRun({ month: selectedMonth });
+      setPayslips(Array.isArray(result.items) ? result.items : []);
+      if (result.calendar) setCalendarMeta(result.calendar);
+      const skippedCount = Number(result.skippedUnconfiguredCount || 0);
+      if (skippedCount > 0) {
+        toast.success(
+          `Processed ${result.generatedCount} payslip(s) for ${selectedMonth}. Skipped ${skippedCount} staff without a Salary Structure.`,
+        );
+      } else {
+        toast.success(`Processed ${result.generatedCount} dynamic payslip(s) for ${selectedMonth}.`);
+      }
+    } catch (e: any) {
+      toast.error(e?.response?.data?.error?.message || e?.message || 'Failed to generate payroll.');
+    } finally {
+      setRunning(false);
+    }
+  };
 
-      return {
-        id: `PS-${t.id}-${selectedMonth}`,
-        teacherId: t.id,
-        month: selectedMonth,
-        basicPay: basic,
-        allowances: allows,
-        deductions: deducts,
-        netSalary: basic + allows - deducts,
-        status: 'Generated' as const,
-        generatedDate: new Date().toISOString().split('T')[0],
-      };
-    });
-    setPayslips(newPayslips);
-    toast.success(`Generated ${newPayslips.length} payslip(s) for ${selectedMonth}.`);
+  const handleMarkPaid = async (payrollId: string) => {
+    try {
+      setPayingId(payrollId);
+      const updated = await teacherService.markPayrollPaid(payrollId);
+      setPayslips((prev) => prev.map((p) => (p.id === payrollId ? updated : p)));
+      if (selectedPayslip?.payslip?.id === payrollId) {
+        setSelectedPayslip({ teacher: selectedPayslip.teacher, payslip: updated });
+      }
+      toast.success('Payslip marked as PAID.');
+    } catch (e: any) {
+      toast.error(e?.message || 'Failed to mark payslip as paid.');
+    } finally {
+      setPayingId(null);
+    }
   };
 
   const handleDownloadPayslipPdf = () => {
     if (!selectedPayslip) return;
     const { teacher, payslip } = selectedPayslip;
+    const bd = payslip.breakdown;
     const doc = new jsPDF();
-    doc.setFontSize(18);
-    doc.text('Salary Payslip', 14, 20);
+    doc.setFontSize(16);
+    doc.text(schoolName, 14, 18);
+    doc.setFontSize(13);
+    doc.text('Salary Payslip', 14, 26);
     doc.setFontSize(10);
-    doc.text(`Payslip ID: ${payslip.id}`, 14, 28);
-    doc.text(`Month: ${payslip.month}`, 140, 28);
-    doc.text(`Employee: ${teacher.name} (${teacher.id})`, 14, 36);
+    doc.text(`Payslip ID: ${payslip.id}`, 14, 34);
+    doc.text(`Month: ${payslip.month}  |  Status: ${payslip.status}`, 120, 34);
+    doc.text(`Employee: ${teacher.name} (${(teacher as any).employeeCode || teacher.id})`, 14, 41);
     const deptName = typeof teacher.department === 'object' && teacher.department ? (teacher.department as any).name : String(teacher.department || 'General');
-    doc.text(`Department: ${deptName} | Designation: ${teacher.designation || teacher.subject || 'Faculty'}`, 14, 43);
+    doc.text(`Department: ${deptName} | Designation: ${(teacher as any).designation || (teacher as any).subject || teacher.subjects?.[0] || 'Faculty'}`, 14, 48);
+    doc.text(
+      `Month Working Days: ${payslip.workingDays} | Paid Days: ${payslip.presentDays} | Paid Leave: ${bd?.paidLeaveDays ?? 0} | LOP Days: ${payslip.lopDays}`,
+      14,
+      55,
+    );
+
+    const fixedDed = bd?.fixedDeductions ?? payslip.deductions;
+    const lopDed = bd?.lopDeduction ?? 0;
 
     autoTable(doc, {
-      startY: 52,
+      startY: 62,
       head: [['Component', 'Category', 'Amount (INR)']],
       body: [
-        ['Basic Pay', 'Earnings', payslip.basicPay.toLocaleString('en-IN')],
+        ['Basic Pay (Pro-Rated Eligible)', 'Earnings', payslip.basicSalary.toLocaleString('en-IN')],
         ['Allowances (HRA, TA, DA)', 'Earnings', payslip.allowances.toLocaleString('en-IN')],
-        ['Provident Fund & Taxes', 'Deductions', `-${payslip.deductions.toLocaleString('en-IN')}`],
+        ['Gross Earned Salary', 'Earnings Total', payslip.grossSalary.toLocaleString('en-IN')],
+        ['Statutory Deductions (PF, PT, TDS)', 'Deductions', `-${fixedDed.toLocaleString('en-IN')}`],
+        ['Loss of Pay (Unpaid / Absence / Half-Day)', 'Deductions', `-${lopDed.toLocaleString('en-IN')}`],
         ['Net Payable Salary', 'Net Total', payslip.netSalary.toLocaleString('en-IN')],
       ],
     });
-    doc.save(`Payslip_${teacher.id}_${payslip.month}.pdf`);
+    doc.save(`Payslip_${(teacher as any).employeeCode || teacher.id}_${payslip.month}.pdf`);
     toast.success('Payslip PDF downloaded.');
   };
 
-  const handleViewPayslip = (teacher: Teacher, payslip: GeneratedPayslip) => {
+  const handleViewPayslip = (teacher: Teacher, payslip: PayrollRunDTO) => {
     setSelectedPayslip({ teacher, payslip });
     setIsViewingPayslip(true);
   };
 
-  // Helper to find payslip for current month
   const getPayslipForTeacher = (teacherId: string) => {
-    return payslips.find(p => p.teacherId === teacherId && p.month === selectedMonth);
+    return payslips.find(p => p.staffId === teacherId && p.month === selectedMonth);
   };
 
   return (
@@ -156,13 +214,52 @@ export function PayslipManagement({ teachers }: PayslipManagementProps) {
             />
             <Button
               onClick={handleGeneratePayroll}
+              disabled={running}
               className="bg-indigo-600 hover:bg-indigo-700 text-white gap-2 shadow-md shadow-indigo-200"
             >
-              <PlayCircle className="h-4 w-4" />
-              Run Payroll
+              {running ? <Loader2 className="h-4 w-4 animate-spin" /> : <PlayCircle className="h-4 w-4" />}
+              {running ? 'Processing...' : 'Run Payroll'}
             </Button>
           </div>
         </div>
+
+        {/* School Auto-Payroll Schedule & Calendar Summary Strip */}
+        {(scheduleInfo || calendarMeta) && (
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-indigo-50/70 border border-indigo-100 text-xs">
+            <div className="flex items-center gap-2 text-indigo-900">
+              <CalendarClock className="h-4 w-4 text-indigo-600 shrink-0" />
+              {scheduleInfo ? (
+                <span>
+                  Auto-Payroll:{' '}
+                  <strong>
+                    {scheduleInfo.payrollConfig.autoGenerateEnabled
+                      ? scheduleInfo.payrollConfig.scheduleMode === 'MONTH_END'
+                        ? 'Active (End of Every Month)'
+                        : `Active (Monthly on Day ${scheduleInfo.payrollConfig.generationDay})`
+                      : 'Disabled (Manual Only)'}
+                  </strong>
+                  {scheduleInfo.payrollConfig.autoGenerateEnabled && (
+                    <span className="ml-2 text-indigo-700">
+                      • Next Run: <strong>{scheduleInfo.nextRunDate}</strong> (Cycle {scheduleInfo.nextTargetMonth})
+                    </span>
+                  )}
+                </span>
+              ) : (
+                <span>Dynamic Working-Day &amp; LOP Payroll Calculation</span>
+              )}
+            </div>
+            {calendarMeta && (
+              <div className="flex items-center gap-2 text-[11px] font-medium text-indigo-800">
+                <Badge variant="outline" className="bg-white border-indigo-200">
+                  {calendarMeta.totalWorkingDays} Working Days
+                </Badge>
+                <Badge variant="outline" className="bg-white border-indigo-200">
+                  {calendarMeta.holidayDays} Holidays Excluded
+                </Badge>
+              </div>
+            )}
+          </div>
+        )}
       </CardHeader>
       <CardContent className="p-0">
         <div className="overflow-x-auto">
@@ -170,9 +267,10 @@ export function PayslipManagement({ teachers }: PayslipManagementProps) {
             <TableHeader className="bg-slate-50">
               <TableRow className="border-slate-100">
                 <TableHead className="font-medium text-slate-600 pl-6">Employee Info</TableHead>
+                <TableHead className="font-medium text-slate-600 text-center">Paid / Work Days</TableHead>
                 <TableHead className="font-medium text-slate-600 text-center">Status</TableHead>
-                <TableHead className="font-medium text-slate-600 text-right">Gross Salary</TableHead>
-                <TableHead className="font-medium text-slate-600 text-right">Deductions</TableHead>
+                <TableHead className="font-medium text-slate-600 text-right">Earned Gross</TableHead>
+                <TableHead className="font-medium text-slate-600 text-right">Deductions + LOP</TableHead>
                 <TableHead className="font-medium text-slate-600 text-right">Net Payable</TableHead>
                 <TableHead className="font-medium text-slate-600 text-right pr-6">Action</TableHead>
               </TableRow>
@@ -180,6 +278,7 @@ export function PayslipManagement({ teachers }: PayslipManagementProps) {
             <TableBody>
               {paginatedTeachers.map((teacher) => {
                 const payslip = getPayslipForTeacher(teacher.id);
+                const comp = getStaffCompensation(teacher);
 
                 return (
                   <TableRow key={teacher.id} className="border-slate-100 hover:bg-slate-50/50 transition-colors">
@@ -199,20 +298,36 @@ export function PayslipManagement({ teachers }: PayslipManagementProps) {
                         </Avatar>
                         <div>
                           <div className="font-medium text-slate-900">{teacher.name}</div>
-                          <div className="text-xs text-slate-500">{teacher.id}</div>
+                          <div className="text-xs text-slate-500">{(teacher as any).employeeCode || teacher.id}</div>
                         </div>
                       </div>
                     </TableCell>
 
                     {payslip ? (
                       <>
+                        <TableCell className="text-center text-xs">
+                          <div className="font-semibold text-slate-800">
+                            {payslip.presentDays} / {payslip.workingDays} d
+                          </div>
+                          {payslip.lopDays > 0 && (
+                            <div className="text-[10px] font-medium text-rose-600">
+                              {payslip.lopDays}d LOP
+                            </div>
+                          )}
+                        </TableCell>
                         <TableCell className="text-center">
-                          <Badge className="bg-emerald-100 text-emerald-700 border-emerald-200 hover:bg-emerald-200">
+                          <Badge
+                            className={
+                              payslip.status === 'PAID'
+                                ? 'bg-emerald-100 text-emerald-700 border-emerald-200'
+                                : 'bg-indigo-100 text-indigo-700 border-indigo-200'
+                            }
+                          >
                             {payslip.status}
                           </Badge>
                         </TableCell>
                         <TableCell className="text-right text-slate-600 font-medium">
-                          {formatCurrency(payslip.basicPay + payslip.allowances)}
+                          {formatCurrency(payslip.grossSalary)}
                         </TableCell>
                         <TableCell className="text-right text-rose-600">
                           - {formatCurrency(payslip.deductions)}
@@ -221,6 +336,22 @@ export function PayslipManagement({ teachers }: PayslipManagementProps) {
                           {formatCurrency(payslip.netSalary)}
                         </TableCell>
                         <TableCell className="text-right pr-6 space-x-2">
+                          {payslip.status !== 'PAID' && (
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              disabled={payingId === payslip.id}
+                              onClick={() => handleMarkPaid(payslip.id)}
+                              className="border-emerald-200 text-emerald-700 hover:bg-emerald-50"
+                            >
+                              {payingId === payslip.id ? (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin mr-1" />
+                              ) : (
+                                <CheckCircle2 className="h-3.5 w-3.5 mr-1" />
+                              )}
+                              Mark Paid
+                            </Button>
+                          )}
                           <Button
                             variant="outline"
                             size="sm"
@@ -232,18 +363,31 @@ export function PayslipManagement({ teachers }: PayslipManagementProps) {
                           </Button>
                         </TableCell>
                       </>
+                    ) : loading ? (
+                      <>
+                        <TableCell colSpan={6} className="text-center text-xs text-slate-400">Loading payroll status...</TableCell>
+                      </>
                     ) : (
                       <>
+                        <TableCell className="text-center text-xs text-slate-400">—</TableCell>
                         <TableCell className="text-center">
-                          <Badge variant="outline" className="text-slate-400 border-slate-200">
-                            Pending
-                          </Badge>
+                          {!comp.isConfigured ? (
+                            <Badge variant="outline" className="bg-amber-50 text-amber-700 border-amber-200 text-[10px]">
+                              No Salary Structure
+                            </Badge>
+                          ) : (
+                            <Badge variant="outline" className="text-slate-400 border-slate-200">
+                              Pending
+                            </Badge>
+                          )}
                         </TableCell>
                         <TableCell className="text-right text-slate-400">-</TableCell>
                         <TableCell className="text-right text-slate-400">-</TableCell>
                         <TableCell className="text-right text-slate-400">-</TableCell>
                         <TableCell className="text-right pr-6">
-                          <span className="text-xs text-slate-400">Run payroll first</span>
+                          <span className="text-xs text-slate-400">
+                            {!comp.isConfigured ? 'Assign salary first' : 'Run payroll first'}
+                          </span>
                         </TableCell>
                       </>
                     )}
@@ -307,8 +451,10 @@ export function PayslipManagement({ teachers }: PayslipManagementProps) {
                   <Building2 className="h-6 w-6" />
                 </div>
                 <div>
-                  <DialogTitle className="text-2xl font-bold text-slate-900">EduTrio School</DialogTitle>
-                  <DialogDescription>Salary Slip for the month of {selectedMonth}</DialogDescription>
+                  <DialogTitle className="text-2xl font-bold text-slate-900">{schoolName}</DialogTitle>
+                  <DialogDescription>
+                    Salary Slip for {selectedMonth} • Working Days: {selectedPayslip?.payslip.workingDays ?? 26}, Present: {selectedPayslip?.payslip.presentDays ?? 26}, LOP: {selectedPayslip?.payslip.lopDays ?? 0}
+                  </DialogDescription>
                 </div>
               </div>
               <Button variant="outline" size="sm" className="gap-2" onClick={handleDownloadPayslipPdf}>
@@ -331,7 +477,7 @@ export function PayslipManagement({ teachers }: PayslipManagementProps) {
                 </div>
                 <div>
                   <div className="text-xs text-slate-500 uppercase">Designation</div>
-                  <div className="font-semibold text-slate-900">{selectedPayslip.teacher.subject} Teacher</div>
+                  <div className="font-semibold text-slate-900">{(selectedPayslip.teacher as any).designation || (selectedPayslip.teacher as any).subject || selectedPayslip.teacher.subjects?.[0] || 'Faculty'}</div>
                 </div>
                 <div>
                   <div className="text-xs text-slate-500 uppercase">Department</div>
@@ -351,7 +497,7 @@ export function PayslipManagement({ teachers }: PayslipManagementProps) {
                   <div className="border border-slate-200 rounded-b-lg overflow-hidden">
                     <div className="flex justify-between p-3 border-b text-sm">
                       <span className="text-slate-600">Basic Pay</span>
-                      <span className="font-medium text-slate-900">{formatCurrency(selectedPayslip.payslip.basicPay)}</span>
+                      <span className="font-medium text-slate-900">{formatCurrency(selectedPayslip.payslip.basicSalary)}</span>
                     </div>
                     <div className="flex justify-between p-3 border-b text-sm">
                       <span className="text-slate-600">Allowances (HRA, TA, DA)</span>
@@ -359,7 +505,7 @@ export function PayslipManagement({ teachers }: PayslipManagementProps) {
                     </div>
                     <div className="flex justify-between p-3 bg-slate-50 text-sm font-bold">
                       <span className="text-slate-900">Total Earnings</span>
-                      <span className="text-emerald-600">{formatCurrency(selectedPayslip.payslip.basicPay + selectedPayslip.payslip.allowances)}</span>
+                      <span className="text-emerald-600">{formatCurrency(selectedPayslip.payslip.grossSalary)}</span>
                     </div>
                   </div>
                 </div>
@@ -369,9 +515,21 @@ export function PayslipManagement({ teachers }: PayslipManagementProps) {
                   <h4 className="font-bold text-rose-700 bg-rose-50 px-3 py-2 rounded-t-lg border border-rose-100 border-b-0">Deductions</h4>
                   <div className="border border-slate-200 rounded-b-lg overflow-hidden h-full flex flex-col">
                     <div className="flex justify-between p-3 border-b text-sm">
-                      <span className="text-slate-600">Provident Fund & Taxes</span>
-                      <span className="font-medium text-slate-900">{formatCurrency(selectedPayslip.payslip.deductions)}</span>
+                      <span className="text-slate-600">Statutory (PF, Taxes, TDS)</span>
+                      <span className="font-medium text-slate-900">
+                        {formatCurrency(selectedPayslip.payslip.breakdown?.fixedDeductions ?? selectedPayslip.payslip.deductions)}
+                      </span>
                     </div>
+                    {(selectedPayslip.payslip.breakdown?.lopDeduction ?? 0) > 0 && (
+                      <div className="flex justify-between p-3 border-b text-sm bg-rose-50/40">
+                        <span className="text-rose-700">
+                          Loss of Pay ({selectedPayslip.payslip.lopDays}d unpaid/absent/half-day)
+                        </span>
+                        <span className="font-medium text-rose-700">
+                          {formatCurrency(selectedPayslip.payslip.breakdown?.lopDeduction ?? 0)}
+                        </span>
+                      </div>
+                    )}
                     <div className="flex-grow"></div>
                     <div className="flex justify-between p-3 bg-slate-50 text-sm font-bold border-t">
                       <span className="text-slate-900">Total Deductions</span>

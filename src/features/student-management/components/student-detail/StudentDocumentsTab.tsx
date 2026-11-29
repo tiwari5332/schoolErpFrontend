@@ -41,7 +41,19 @@ export function StudentDocumentsTab({ studentId }: StudentDocumentsTabProps) {
     if (!file) return;
     try {
       setIsUploading(true);
-      const uploaded = await studentService.uploadDocument(studentId, file.name, file.type || 'application/pdf');
+      const fileData = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onloadend = () => resolve(String(reader.result || ''));
+        reader.onerror = () => reject(new Error('Failed to read file'));
+        reader.readAsDataURL(file);
+      });
+      const uploaded = await studentService.uploadDocument(
+        studentId,
+        file.name,
+        file.type || 'application/pdf',
+        fileData,
+        file.size,
+      );
       setDocuments((prev) => [...prev, uploaded]);
       toast.success(`Uploaded "${file.name}"`);
     } catch (err: any) {
@@ -49,6 +61,14 @@ export function StudentDocumentsTab({ studentId }: StudentDocumentsTabProps) {
     } finally {
       setIsUploading(false);
       e.target.value = '';
+    }
+  };
+
+  const handleDownload = async (doc: DocItem) => {
+    try {
+      await studentService.downloadDocument(studentId, doc.id, doc.name || 'document');
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to download document.');
     }
   };
 
@@ -124,7 +144,7 @@ export function StudentDocumentsTab({ studentId }: StudentDocumentsTabProps) {
                   <Button
                     variant="outline"
                     size="sm"
-                    onClick={() => doc.url && window.open(doc.url, '_blank')}
+                    onClick={() => handleDownload(doc)}
                     className="flex-1 text-xs border-slate-200 hover:bg-slate-50 hover:text-indigo-600"
                   >
                     <Download className="h-3 w-3 mr-1.5" />

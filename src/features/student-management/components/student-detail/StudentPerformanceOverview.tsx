@@ -9,12 +9,32 @@ interface StudentPerformanceOverviewProps {
   avgPerformance?: number;
 }
 
+function resolveLetterGrade(pct: number): string {
+  if (pct <= 0) return 'No Exams Yet';
+  if (pct >= 90) return 'Grade A+';
+  if (pct >= 80) return 'Grade A';
+  if (pct >= 70) return 'Grade B';
+  if (pct >= 60) return 'Grade C';
+  if (pct >= 40) return 'Grade D';
+  return 'Needs Support';
+}
+
 export function StudentPerformanceOverview({
-  overallAttendance = 95.2,
-  overallGrade = 92.4,
-  testsCompleted = 15,
-  avgPerformance = 8.5
+  overallAttendance = 0,
+  overallGrade = 0,
+  testsCompleted = 0,
+  avgPerformance = 0
 }: StudentPerformanceOverviewProps) {
+  const attendanceLabel =
+    overallAttendance <= 0
+      ? 'No roll-call records yet'
+      : overallAttendance >= 75
+        ? 'Meets 75% minimum policy'
+        : 'Below 75% minimum requirement';
+  const gradeLabel = resolveLetterGrade(overallGrade);
+  const examsLabel = testsCompleted > 0 ? `${testsCompleted} evaluated assessment(s)` : 'Awaiting published results';
+  const perfLabel = avgPerformance > 0 ? `${avgPerformance} / 10 GPA scale` : 'Calculated after exam marks';
+
   return (
     <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
       <Card className="relative overflow-hidden border-0 shadow-colored-emerald hover-lift">
@@ -31,7 +51,7 @@ export function StudentPerformanceOverview({
           </div>
           <div className="flex items-center gap-1">
             <ArrowUpRight className="h-4 w-4 text-emerald-500" />
-            <span className="text-sm text-emerald-600">+2.1% from last month</span>
+            <span className="text-xs text-emerald-700">{attendanceLabel}</span>
           </div>
         </CardContent>
       </Card>
@@ -45,12 +65,12 @@ export function StudentPerformanceOverview({
             </div>
             <div className="text-right">
               <p className="text-3xl font-bold text-indigo-900">{overallGrade}%</p>
-              <p className="text-sm text-indigo-700">Overall Grade</p>
+              <p className="text-sm text-indigo-700">Overall Score</p>
             </div>
           </div>
           <div className="flex items-center gap-1">
             <Award className="h-4 w-4 text-indigo-500" />
-            <span className="text-sm text-indigo-600">Grade A- Student</span>
+            <span className="text-xs text-indigo-700">{gradeLabel}</span>
           </div>
         </CardContent>
       </Card>
@@ -64,12 +84,12 @@ export function StudentPerformanceOverview({
             </div>
             <div className="text-right">
               <p className="text-3xl font-bold text-purple-900">{testsCompleted}</p>
-              <p className="text-sm text-purple-700">Tests Completed</p>
+              <p className="text-sm text-purple-700">Exams Completed</p>
             </div>
           </div>
           <div className="flex items-center gap-1">
             <Target className="h-4 w-4 text-purple-500" />
-            <span className="text-sm text-purple-600">3 this week</span>
+            <span className="text-xs text-purple-700">{examsLabel}</span>
           </div>
         </CardContent>
       </Card>
@@ -83,12 +103,12 @@ export function StudentPerformanceOverview({
             </div>
             <div className="text-right">
               <p className="text-3xl font-bold text-amber-900">{avgPerformance}</p>
-              <p className="text-sm text-amber-700">Avg Performance</p>
+              <p className="text-sm text-amber-700">GPA Equivalent</p>
             </div>
           </div>
           <div className="flex items-center gap-1">
             <Sparkles className="h-4 w-4 text-amber-500" />
-            <span className="text-sm text-amber-600">Excellent rank</span>
+            <span className="text-xs text-amber-700">{perfLabel}</span>
           </div>
         </CardContent>
       </Card>

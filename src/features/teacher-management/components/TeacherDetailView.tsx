@@ -1,15 +1,21 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Calendar, Award, Sparkles, School, BarChart3 } from "lucide-react";
 
 import { TeacherDetailHeader } from './teacher-detail/TeacherDetailHeader';
-import { TeacherPerformanceOverview } from './teacher-detail/TeacherPerformanceOverview';
+import {
+  TeacherPerformanceOverview,
+  AttendanceSummaryDTO,
+  LeaveBalanceItemDTO,
+} from './teacher-detail/TeacherPerformanceOverview';
 import { TeacherClassesTab } from './teacher-detail/TeacherClassesTab';
 import { TeacherPerformanceTab } from './teacher-detail/TeacherPerformanceTab';
 import { TeacherScheduleTab } from './teacher-detail/TeacherScheduleTab';
 import { TeacherAchievementsTab } from './teacher-detail/TeacherAchievementsTab';
 import { TeacherActivitiesTab } from './teacher-detail/TeacherActivitiesTab';
 import { Teacher } from '../constants';
+import teacherService from '@/api/services/teacherService';
+import { ScheduleApi } from '../../schedule-management/api/ScheduleApi';
 
 interface TeacherDetailViewProps {
   teacher: Teacher;
@@ -17,13 +23,46 @@ interface TeacherDetailViewProps {
 }
 
 export function TeacherDetailView({ teacher, onClose }: TeacherDetailViewProps) {
+  const [hydratedTeacher, setHydratedTeacher] = useState<Teacher>(teacher);
+  const [attendanceSummary, setAttendanceSummary] = useState<AttendanceSummaryDTO | null>(null);
+  const [leaveBalance, setLeaveBalance] = useState<LeaveBalanceItemDTO[]>([]);
+  const [weeklyPeriodsCount, setWeeklyPeriodsCount] = useState<number>(0);
+
+  useEffect(() => {
+    setHydratedTeacher(teacher);
+    if (!teacher?.id) return;
+
+    let mounted = true;
+    Promise.all([
+      teacherService.getTeacherById(teacher.id).catch(() => null),
+      ScheduleApi.getSessionsByTeacher(teacher.id).catch(() => []),
+    ]).then(([detail, sessions]) => {
+      if (!mounted) return;
+      if (detail?.staff) {
+        setHydratedTeacher(detail.staff);
+        setAttendanceSummary(detail.attendanceSummary || null);
+        setLeaveBalance(Array.isArray(detail.leaveBalance) ? detail.leaveBalance : []);
+      }
+      setWeeklyPeriodsCount(Array.isArray(sessions) ? sessions.length : 0);
+    });
+
+    return () => {
+      mounted = false;
+    };
+  }, [teacher]);
+
   return (
     <div className="space-y-6">
-      <TeacherDetailHeader teacher={teacher} onClose={onClose} />
-      
-      <TeacherPerformanceOverview teacher={teacher} />
+      <TeacherDetailHeader teacher={hydratedTeacher} onClose={onClose} />
 
-      <Tabs defaultValue="classes" className="w-full">
+      <TeacherPerformanceOverview
+        teacher={hydratedTeacher}
+        attendanceSummary={attendanceSummary}
+        leaveBalance={leaveBalance}
+        weeklyPeriodsCount={weeklyPeriodsCount}
+      />
+
+      <Tabs defaultValue="schedule" className="w-full">
         <TabsList className="grid w-full grid-cols-5 mb-6">
           <TabsTrigger value="classes" className="gap-2">
             <School className="h-4 w-4" />
@@ -31,7 +70,7 @@ export function TeacherDetailView({ teacher, onClose }: TeacherDetailViewProps) 
           </TabsTrigger>
           <TabsTrigger value="performance" className="gap-2">
             <BarChart3 className="h-4 w-4" />
-            Performance
+            HR & Attendance
           </TabsTrigger>
           <TabsTrigger value="schedule" className="gap-2">
             <Calendar className="h-4 w-4" />
@@ -43,28 +82,38 @@ export function TeacherDetailView({ teacher, onClose }: TeacherDetailViewProps) 
           </TabsTrigger>
           <TabsTrigger value="activities" className="gap-2">
             <Sparkles className="h-4 w-4" />
-            Activities
+            Leaves & Notes
           </TabsTrigger>
         </TabsList>
 
         <TabsContent value="classes" className="space-y-6">
-          <TeacherClassesTab teacher={teacher} />
+          <TeacherClassesTab teacher={hydratedTeacher} />
         </TabsContent>
 
         <TabsContent value="performance" className="space-y-6">
-          <TeacherPerformanceTab />
+          <TeacherPerformanceTab
+            teacher={hydratedTeacher}
+            attendanceSummary={attendanceSummary}
+            leaveBalance={leaveBalance}
+          />
         </TabsContent>
 
         <TabsContent value="schedule" className="space-y-6">
-          <TeacherScheduleTab />
+          <TeacherScheduleTab teacher={hydratedTeacher} />
         </TabsContent>
 
         <TabsContent value="achievements" className="space-y-6">
-          <TeacherAchievementsTab />
+          <TeacherAchievementsTab
+            teacher={hydratedTeacher}
+            onUpdated={(upd) => setHydratedTeacher(upd)}
+          />
         </TabsContent>
 
         <TabsContent value="activities" className="space-y-6">
-          <TeacherActivitiesTab />
+          <TeacherActivitiesTab
+            teacher={hydratedTeacher}
+            onUpdated={(upd) => setHydratedTeacher(upd)}
+          />
         </TabsContent>
       </Tabs>
     </div>

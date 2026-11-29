@@ -1,15 +1,43 @@
 import React from 'react';
 import { Card, CardContent } from "@/components/ui/card";
-import { Users, TrendingUp, CheckCircle, Target, Star, School, Calendar, BookOpen } from "lucide-react";
+import { Users, CheckCircle, Target, School, Calendar, BookOpen, Clock } from "lucide-react";
 import { Teacher } from '../../constants';
+
+export interface AttendanceSummaryDTO {
+  present: number;
+  absent: number;
+  leave: number;
+  percent: number;
+}
+
+export interface LeaveBalanceItemDTO {
+  type: string;
+  total: number;
+  used: number;
+}
 
 interface TeacherPerformanceOverviewProps {
   teacher: Teacher;
+  attendanceSummary?: AttendanceSummaryDTO | null;
+  leaveBalance?: LeaveBalanceItemDTO[];
+  weeklyPeriodsCount?: number;
 }
 
-export function TeacherPerformanceOverview({ teacher }: TeacherPerformanceOverviewProps) {
+export function TeacherPerformanceOverview({
+  teacher,
+  attendanceSummary,
+  leaveBalance = [],
+  weeklyPeriodsCount = 0,
+}: TeacherPerformanceOverviewProps) {
   const classesCount = Array.isArray(teacher?.classes) ? teacher.classes.length : 0;
   const subjectsCount = Array.isArray(teacher?.subjects) ? teacher.subjects.length : 0;
+  const attendancePct = attendanceSummary?.percent ?? 100;
+  const presentDays = attendanceSummary?.present ?? 0;
+  const absentDays = attendanceSummary?.absent ?? 0;
+
+  const totalLeaveQuota = leaveBalance.reduce((s, item) => s + Number(item.total || 0), 0);
+  const totalLeaveUsed = leaveBalance.reduce((s, item) => s + Number(item.used || 0), 0);
+  const remainingLeave = Math.max(0, totalLeaveQuota - totalLeaveUsed);
 
   return (
     <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
@@ -18,11 +46,11 @@ export function TeacherPerformanceOverview({ teacher }: TeacherPerformanceOvervi
         <CardContent className="p-6 relative">
           <div className="flex items-center justify-between mb-3">
             <div className="h-12 w-12 rounded-2xl gradient-emerald flex items-center justify-center shadow-colored-emerald">
-              <Users className="h-6 w-6 text-white" />
+              <Clock className="h-6 w-6 text-white" />
             </div>
             <div className="text-right">
-              <p className="text-3xl font-bold text-emerald-900">{classesCount > 0 ? `${classesCount * 25}` : '0'}</p>
-              <p className="text-sm text-emerald-700">Total Students</p>
+              <p className="text-3xl font-bold text-emerald-900">{weeklyPeriodsCount}</p>
+              <p className="text-sm text-emerald-700">Periods / Week</p>
             </div>
           </div>
           <div className="flex items-center gap-1">
@@ -37,16 +65,16 @@ export function TeacherPerformanceOverview({ teacher }: TeacherPerformanceOvervi
         <CardContent className="p-6 relative">
           <div className="flex items-center justify-between mb-3">
             <div className="h-12 w-12 rounded-2xl gradient-indigo flex items-center justify-center shadow-colored-indigo">
-              <TrendingUp className="h-6 w-6 text-white" />
+              <CheckCircle className="h-6 w-6 text-white" />
             </div>
             <div className="text-right">
-              <p className="text-3xl font-bold text-indigo-900">—</p>
-              <p className="text-sm text-indigo-700">Avg Performance</p>
+              <p className="text-3xl font-bold text-indigo-900">{attendancePct}%</p>
+              <p className="text-sm text-indigo-700">Attendance Rate</p>
             </div>
           </div>
           <div className="flex items-center gap-1">
-            <Star className="h-4 w-4 text-indigo-500" />
-            <span className="text-sm text-indigo-600">Pending Evaluation</span>
+            <Users className="h-4 w-4 text-indigo-500" />
+            <span className="text-sm text-indigo-600">{presentDays} Present • {absentDays} Absent</span>
           </div>
         </CardContent>
       </Card>
@@ -56,16 +84,18 @@ export function TeacherPerformanceOverview({ teacher }: TeacherPerformanceOvervi
         <CardContent className="p-6 relative">
           <div className="flex items-center justify-between mb-3">
             <div className="h-12 w-12 rounded-2xl gradient-purple flex items-center justify-center shadow-colored-purple">
-              <CheckCircle className="h-6 w-6 text-white" />
+              <Calendar className="h-6 w-6 text-white" />
             </div>
             <div className="text-right">
-              <p className="text-3xl font-bold text-purple-900">—</p>
-              <p className="text-sm text-purple-700">Class Attendance</p>
+              <p className="text-3xl font-bold text-purple-900">
+                {totalLeaveQuota > 0 ? `${remainingLeave}/${totalLeaveQuota}` : '—'}
+              </p>
+              <p className="text-sm text-purple-700">Leave Balance</p>
             </div>
           </div>
           <div className="flex items-center gap-1">
             <Calendar className="h-4 w-4 text-purple-500" />
-            <span className="text-sm text-purple-600">No logs for this month</span>
+            <span className="text-sm text-purple-600">{totalLeaveUsed} days utilized</span>
           </div>
         </CardContent>
       </Card>
@@ -79,15 +109,16 @@ export function TeacherPerformanceOverview({ teacher }: TeacherPerformanceOvervi
             </div>
             <div className="text-right">
               <p className="text-3xl font-bold text-amber-900">{subjectsCount}</p>
-              <p className="text-sm text-amber-700">Subjects Teaching</p>
+              <p className="text-sm text-amber-700">Subjects / Roles</p>
             </div>
           </div>
           <div className="flex items-center gap-1">
             <Target className="h-4 w-4 text-amber-500" />
-            <span className="text-sm text-amber-600">Specialized</span>
+            <span className="text-sm text-amber-600">{teacher?.department || 'Academic'} Dept</span>
           </div>
         </CardContent>
       </Card>
     </div>
   );
 }
+export default TeacherPerformanceOverview;

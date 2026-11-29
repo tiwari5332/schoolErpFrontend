@@ -94,49 +94,50 @@ export function useFeeManagement() {
     }
   };
 
-  const refreshFeeQueries = async () => {
+  const refreshFeeQueries = async (studentId?: string) => {
     await queryClient.invalidateQueries({ queryKey: queryKeys.fees.lists() });
     await queryClient.invalidateQueries({ queryKey: queryKeys.students.lists() });
+    if (studentId) {
+      await queryClient.invalidateQueries({ queryKey: queryKeys.students.detail(studentId) });
+    }
     await refetch();
   };
 
-  const handleSavePayment = async (updatedRecord: FeeRecord) => {
+  const handleSavePayment = async (
+    updatedRecord: FeeRecord & { collectDiscount?: number; discountReason?: string; collectLateFee?: number },
+  ) => {
     try {
       const latestTrx = updatedRecord.transactions?.[updatedRecord.transactions.length - 1];
       const prevPaid = selectedRecord?.amountPaid || 0;
       const deltaPaid = Math.max(0, updatedRecord.amountPaid - prevPaid);
-      const discountDelta = Math.max(
-        0,
-        (updatedRecord.breakdown?.discount || 0) - (selectedRecord?.breakdown?.discount || 0),
-      );
+      const discountDelta = Math.max(0, Number(updatedRecord.collectDiscount || 0));
+      const lateFeeDelta = Math.max(0, Number(updatedRecord.collectLateFee || 0));
 
-      if (discountDelta > 0) {
-        await feeService.applyConcession({
-          studentId: updatedRecord.studentId,
-          amount: discountDelta,
-          reason: latestTrx?.remarks || 'Fee concession applied during collection',
-        });
-      }
-
-      if (deltaPaid > 0) {
+      if (deltaPaid > 0 || discountDelta > 0) {
         const res = await feeService.collectFee({
           studentId: updatedRecord.studentId,
           amount: deltaPaid,
+          discountAmount: discountDelta,
+          discountReason: updatedRecord.discountReason,
+          lateFee: lateFeeDelta,
           mode: latestTrx?.method || 'CASH',
           reference: latestTrx?.remarks,
         });
         const receiptNo = res?.receipt?.receiptNo || res?.payment?.receiptNo || '';
         const emailNote = res?.receipt?.emailSent ? ' (receipt emailed to guardian)' : '';
-        toast.success(`Payment collected${receiptNo ? ` • Receipt ${receiptNo}` : ''}${emailNote}`);
-      } else if (discountDelta > 0) {
-        toast.success('Fee concession applied.');
+        const discNote = discountDelta > 0 ? ` with ₹${discountDelta.toLocaleString()} discount` : '';
+        toast.success(
+          deltaPaid > 0
+            ? `Payment collected${discNote}${receiptNo ? ` • Receipt ${receiptNo}` : ''}${emailNote}`
+            : `Fee concession of ₹${discountDelta.toLocaleString()} applied.`,
+        );
       }
 
-      await refreshFeeQueries();
+      await refreshFeeQueries(updatedRecord.studentId);
       setIsPaymentFormOpen(false);
       setSelectedRecord(undefined);
     } catch (e: any) {
-      toast.error(e?.message || 'Failed to record payment.');
+      toast.error(e?.response?.data?.error?.message || e?.message || 'Failed to record payment.');
     }
   };
 

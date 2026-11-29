@@ -22,6 +22,11 @@ import {
   RotateCcw,
   Printer,
   Mail,
+  Lock,
+  Pencil,
+  Trash2,
+  X,
+  Search,
 } from "lucide-react";
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip } from 'recharts';
 
@@ -32,10 +37,11 @@ import { FeeFilters } from './FeeFilters';
 import { FeeTable } from './FeeTable';
 import { FeePaymentForm } from './FeePaymentForm';
 import { FeeReceiptModal } from './FeeReceiptModal';
-import feeService, { StudentLedgerDTO } from '../../../api/services/feeService';
+import feeService, { FeeCategoryDTO, FeeTemplateHeadDTO, StudentLedgerDTO } from '../../../api/services/feeService';
 import { useClassesQuery } from '../../../api/queries/useAcademicQuery';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
+import { Checkbox } from '@/components/ui/checkbox';
 import { toast } from '@/components/ui/Toast';
 import { useAppStore } from '@/store';
 
@@ -70,27 +76,39 @@ export function FeeView() {
   } = useFeeManagement();
 
   const user = useAppStore((s) => s.user);
-  const currentRole = String(user?.role || 'ADMIN').toUpperCase();
-  const canManageFees = currentRole === 'ADMIN' || currentRole === 'ACCOUNTANT' || currentRole === 'SUPER_ADMIN';
+  const currentRole = String(user?.roleKey || user?.role || 'ADMIN').toUpperCase();
+  const isAdminUser = ['PLATFORM_OWNER', 'SUPER_ADMIN', 'ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL'].includes(currentRole);
+  const canManageFees = isAdminUser || currentRole === 'ACCOUNTANT';
 
   const { classes: academicClasses } = useClassesQuery();
   const [activeTab, setActiveTab] = useState<string>('dashboard');
 
-  // Fee Categories & Structures state
-  const [categories, setCategories] = useState<Array<{ id: string; name: string; code: string; description?: string | null }>>([]);
+  // Fee Categories & Flexible Fee Templates state
+  const [categories, setCategories] = useState<FeeCategoryDTO[]>([]);
   const [structures, setStructures] = useState<any[]>([]);
   const [isStructureOpen, setIsStructureOpen] = useState(false);
+  const [editingStructureId, setEditingStructureId] = useState<string | null>(null);
   const [structName, setStructName] = useState('');
-  const [structClassId, setStructClassId] = useState('');
-  const [structCategoryId, setStructCategoryId] = useState('');
-  const [structAmount, setStructAmount] = useState('2500');
+  const [structDescription, setStructDescription] = useState('');
+  const [structClassScope, setStructClassScope] = useState<string>('ALL');
+  const [structApplicableClassIds, setStructApplicableClassIds] = useState<string[]>([]);
+  const [structHeads, setStructHeads] = useState<FeeTemplateHeadDTO[]>([]);
   const [structFrequency, setStructFrequency] = useState<'MONTHLY' | 'QUARTERLY' | 'ANNUALLY' | 'ONE_TIME'>('MONTHLY');
+  const [structDueDate, setStructDueDate] = useState('10th of every month');
+  const [structLateFeePerDay, setStructLateFeePerDay] = useState('0');
+  const [structAutoGenerate, setStructAutoGenerate] = useState(true);
+  const [structGenerateNow, setStructGenerateNow] = useState(false);
 
-  // New Category form state
+  // Category Form state (Create / Edit)
   const [isCategoryOpen, setIsCategoryOpen] = useState(false);
+  const [editingCategoryId, setEditingCategoryId] = useState<string | null>(null);
   const [catName, setCatName] = useState('');
   const [catCode, setCatCode] = useState('');
   const [catDesc, setCatDesc] = useState('');
+  const [catType, setCatType] = useState<'FIXED' | 'PERCENTAGE' | 'OPTIONAL'>('FIXED');
+  const [catDefaultAmount, setCatDefaultAmount] = useState('0');
+  const [catIsOptional, setCatIsOptional] = useState(false);
+  const [catIsRefundable, setCatIsRefundable] = useState(false);
 
   // Custom Student Fee Assign modal
   const [isAssignFeeOpen, setIsAssignFeeOpen] = useState(false);
@@ -119,7 +137,6 @@ export function FeeView() {
       .getCategories()
       .then((cats) => {
         setCategories(cats);
-        if (cats.length > 0 && !structCategoryId) setStructCategoryId(cats[0].id);
         if (cats.length > 0 && !assignCategoryId) setAssignCategoryId(cats[0].id);
       })
       .catch(() => {});
@@ -144,43 +161,185 @@ export function FeeView() {
     }
   };
 
-  const handleCreateCategory = async (e: React.FormEvent) => {
+  const openCreateCategoryModal = () => {
+    setEditingCategoryId(null);
+    setCatName('');
+    setCatCode('');
+    setCatDesc('');
+    setCatType('FIXED');
+    setCatDefaultAmount('0');
+    setCatIsOptional(false);
+    setCatIsRefundable(false);
+    setIsCategoryOpen(true);
+  };
+
+  const openEditCategoryModal = (cat: FeeCategoryDTO) => {
+    setEditingCategoryId(cat.id);
+    setCatName(cat.name);
+    setCatCode(cat.code);
+    setCatDesc(cat.description || '');
+    setCatType(cat.categoryType || 'FIXED');
+    setCatDefaultAmount(String(cat.defaultAmount || 0));
+    setCatIsOptional(Boolean(cat.isOptional));
+    setCatIsRefundable(Boolean(cat.isRefundable));
+    setIsCategoryOpen(true);
+  };
+
+  const handleSaveCategory = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!isAdminUser) {
+      toast.error('Only Administrators can modify fee categories.');
+      return;
+    }
     if (!catName.trim() || !catCode.trim()) return;
     try {
-      await feeService.createCategory({
+      const payload = {
         name: catName.trim(),
         code: catCode.trim().toUpperCase(),
         description: catDesc.trim() || undefined,
-      });
-      toast.success('Fee category created.');
+        categoryType: catType,
+        defaultAmount: Number(catDefaultAmount || 0),
+        isOptional: catIsOptional,
+        isRefundable: catIsRefundable,
+      };
+      if (editingCategoryId) {
+        await feeService.updateCategory(editingCategoryId, payload);
+        toast.success('Fee category updated.');
+      } else {
+        await feeService.createCategory(payload);
+        toast.success('Fee category created.');
+      }
       setIsCategoryOpen(false);
-      setCatName('');
-      setCatCode('');
-      setCatDesc('');
       loadCategoriesAndStructures();
     } catch (err: any) {
-      toast.error(err?.message || 'Failed to create category.');
+      toast.error(err?.response?.data?.error?.message || err?.message || 'Failed to save category.');
     }
   };
 
-  const handleCreateStructure = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!structName.trim() || !structClassId || !structCategoryId) return;
+  const handleDeleteCategory = async (cat: FeeCategoryDTO) => {
+    if (!isAdminUser) return;
     try {
-      await feeService.createStructure({
-        name: structName.trim(),
-        classId: structClassId,
-        frequency: structFrequency,
-        heads: [{ categoryId: structCategoryId, amount: Number(structAmount) || 0 }],
-      });
-      toast.success('Fee structure created and billed to enrolled students!');
+      await feeService.deleteCategory(cat.id);
+      toast.success(`Deleted fee category "${cat.name}".`);
+      loadCategoriesAndStructures();
+    } catch (err: any) {
+      toast.error(err?.response?.data?.error?.message || 'Cannot delete default or active category.');
+    }
+  };
+
+  const openCreateStructureModal = () => {
+    setEditingStructureId(null);
+    setStructName('');
+    setStructDescription('');
+    setStructClassScope('ALL');
+    setStructApplicableClassIds([]);
+    const defaultCat = categories[0];
+    setStructHeads([
+      {
+        categoryId: defaultCat?.id || 'fcat_tuition',
+        categoryName: defaultCat?.name || 'Tuition Fee',
+        calculationType: 'FIXED',
+        amount: Number(defaultCat?.defaultAmount || 3000),
+        isOptional: false,
+        isDiscountable: true,
+      },
+    ]);
+    setStructFrequency('MONTHLY');
+    setStructDueDate('10th of every month');
+    setStructLateFeePerDay('0');
+    setStructAutoGenerate(true);
+    setStructGenerateNow(false);
+    setIsStructureOpen(true);
+  };
+
+  const openEditStructureModal = (st: any) => {
+    setEditingStructureId(st.id);
+    setStructName(st.name || '');
+    setStructDescription(st.description || '');
+    const appIds = Array.isArray(st.applicableClassIds) && st.applicableClassIds.length > 0
+      ? st.applicableClassIds
+      : (st.classId && st.classId !== 'ALL' ? [st.classId] : []);
+    setStructClassScope(st.classId === 'ALL' || appIds.length === 0 ? 'ALL' : 'CUSTOM');
+    setStructApplicableClassIds(appIds);
+    setStructHeads(Array.isArray(st.heads) ? st.heads.map((h: any) => ({ ...h })) : []);
+    setStructFrequency(st.frequency || 'MONTHLY');
+    setStructDueDate(st.dueDate || '10th of every month');
+    setStructLateFeePerDay(String(st.lateFeePerDay || 0));
+    setStructAutoGenerate(st.autoGenerateOnAdmission !== false);
+    setStructGenerateNow(false);
+    setIsStructureOpen(true);
+  };
+
+  const structPreviewTotal = useMemo(() => {
+    const fixedBase = structHeads
+      .filter((h) => (h.calculationType || 'FIXED') === 'FIXED')
+      .reduce((s, h) => s + Number(h.amount || 0), 0);
+    return structHeads.reduce((sum, h) => {
+      if (h.calculationType === 'PERCENT_OF_BASE' && h.percentage !== undefined) {
+        return sum + Math.round((fixedBase * Number(h.percentage || 0)) / 100);
+      }
+      return sum + Number(h.amount || 0);
+    }, 0);
+  }, [structHeads]);
+
+  const handleSaveStructure = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isAdminUser) {
+      toast.error('Only Administrators can create or modify Fee Templates.');
+      return;
+    }
+    if (!structName.trim() || structHeads.length === 0) return;
+    const isAll = structClassScope === 'ALL' || structApplicableClassIds.length === 0;
+    const payload = {
+      name: structName.trim(),
+      description: structDescription.trim() || undefined,
+      classId: isAll ? 'ALL' : structApplicableClassIds[0],
+      applicableClassIds: isAll ? [] : structApplicableClassIds,
+      frequency: structFrequency,
+      dueDate: structDueDate.trim() || '10th of every month',
+      lateFeePerDay: Number(structLateFeePerDay || 0),
+      autoGenerateOnAdmission: structAutoGenerate,
+      heads: structHeads.map((h) => ({
+        categoryId: h.categoryId,
+        categoryName: h.categoryName,
+        calculationType: h.calculationType || 'FIXED',
+        amount: Number(h.amount || 0),
+        percentage: h.percentage !== undefined ? Number(h.percentage) : undefined,
+        isOptional: Boolean(h.isOptional),
+        isDiscountable: h.isDiscountable !== false,
+      })),
+    };
+    try {
+      if (editingStructureId) {
+        await feeService.updateStructure(editingStructureId, payload);
+        toast.success('Fee template updated.');
+      } else {
+        await feeService.createStructure({
+          ...payload,
+          generateInvoicesNow: structGenerateNow,
+        });
+        toast.success(
+          structGenerateNow
+            ? 'Fee template created and invoices generated for enrolled students!'
+            : 'Reusable Fee Template saved!',
+        );
+      }
       setIsStructureOpen(false);
-      setStructName('');
       loadCategoriesAndStructures();
       refetchFees?.();
     } catch (err: any) {
-      toast.error(err?.message || 'Failed to create fee structure.');
+      toast.error(err?.response?.data?.error?.message || err?.message || 'Failed to save fee template.');
+    }
+  };
+
+  const handleDeleteStructure = async (st: any) => {
+    if (!isAdminUser) return;
+    try {
+      await feeService.deleteStructure(st.id);
+      toast.success(`Deleted fee template "${st.name}".`);
+      loadCategoriesAndStructures();
+    } catch (err: any) {
+      toast.error(err?.response?.data?.error?.message || 'Failed to delete fee template.');
     }
   };
 
@@ -299,6 +458,14 @@ export function FeeView() {
     { name: 'Overdue Notices', value: dashboardStats.overdueCount, color: '#f43f5e' },
   ].filter((d) => d.value > 0);
 
+  // Payment History & Refunds filters
+  const [txSearchTerm, setTxSearchTerm] = useState('');
+  const [txClassFilter, setTxClassFilter] = useState('all');
+  const [txMethodFilter, setTxMethodFilter] = useState('all');
+  const [txStatusFilter, setTxStatusFilter] = useState('all');
+  const [txFromDate, setTxFromDate] = useState('');
+  const [txToDate, setTxToDate] = useState('');
+
   const allTransactions = useMemo(() => {
     const trxs: Array<{
       trxId: string;
@@ -307,11 +474,13 @@ export function FeeView() {
       date: string;
       studentName: string;
       studentId: string;
+      classId?: string;
       className: string;
       amount: number;
       method: string;
       remarks: string;
       status?: 'SUCCESS' | 'REFUNDED';
+      refundReason?: string | null;
     }> = [];
 
     records.forEach((r) => {
@@ -323,17 +492,99 @@ export function FeeView() {
           date: t.date,
           studentName: r.studentName,
           studentId: r.studentId,
+          classId: r.classId,
           className: r.className,
           amount: t.amount,
           method: t.method,
           remarks: t.remarks,
           status: t.status || 'SUCCESS',
+          refundReason: t.refundReason || null,
         });
       });
     });
 
     return trxs.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
   }, [records]);
+
+  const filteredTransactions = useMemo(() => {
+    const q = txSearchTerm.trim().toLowerCase();
+    return allTransactions.filter((trx) => {
+      if (q) {
+        const hay = `${trx.receiptNo || ''} ${trx.trxId || ''} ${trx.studentName || ''} ${trx.studentId || ''} ${trx.remarks || ''} ${trx.refundReason || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      if (txClassFilter !== 'all') {
+        const targetCls = academicClasses.find((c) => c.id === txClassFilter);
+        const clsMatch =
+          trx.classId === txClassFilter ||
+          (targetCls?.name && trx.className.toLowerCase().includes(targetCls.name.toLowerCase()));
+        if (!clsMatch) return false;
+      }
+      if (txMethodFilter !== 'all') {
+        const methodNorm = String(trx.method || '').toUpperCase().replace(/\s+/g, '_');
+        if (methodNorm !== txMethodFilter) return false;
+      }
+      if (txStatusFilter !== 'all' && String(trx.status || 'SUCCESS').toUpperCase() !== txStatusFilter) {
+        return false;
+      }
+      if (txFromDate || txToDate) {
+        const dayStr = trx.date ? new Date(trx.date).toISOString().split('T')[0] : '';
+        if (txFromDate && dayStr < txFromDate) return false;
+        if (txToDate && dayStr > txToDate) return false;
+      }
+      return true;
+    });
+  }, [allTransactions, txSearchTerm, txClassFilter, txMethodFilter, txStatusFilter, txFromDate, txToDate, academicClasses]);
+
+  const txFilterSummary = useMemo(() => {
+    const totalSuccess = filteredTransactions
+      .filter((t) => t.status !== 'REFUNDED')
+      .reduce((sum, t) => sum + Number(t.amount || 0), 0);
+    const totalRefunded = filteredTransactions
+      .filter((t) => t.status === 'REFUNDED')
+      .reduce((sum, t) => sum + Number(t.amount || 0), 0);
+    return {
+      count: filteredTransactions.length,
+      totalSuccess,
+      totalRefunded,
+      netCollected: Math.max(0, totalSuccess - totalRefunded),
+    };
+  }, [filteredTransactions]);
+
+  const handleExportFilteredTransactions = () => {
+    const headers = ['Receipt No', 'Date', 'Student ID', 'Student Name', 'Class', 'Method', 'Status', 'Amount', 'Reference / Refund Reason'];
+    const rows = filteredTransactions.map((trx) => [
+      trx.receiptNo || trx.trxId,
+      trx.date ? new Date(trx.date).toISOString() : '',
+      trx.studentId,
+      `"${String(trx.studentName || '').replace(/"/g, '""')}"`,
+      `"${String(trx.className || '').replace(/"/g, '""')}"`,
+      trx.method,
+      trx.status || 'SUCCESS',
+      trx.amount,
+      `"${String(trx.refundReason || trx.remarks || '').replace(/"/g, '""')}"`,
+    ]);
+    const csv = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.setAttribute('download', `payment_history_${new Date().toISOString().split('T')[0]}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+    toast.success(`Exported ${filteredTransactions.length} payment transaction(s).`);
+  };
+
+  const handleResetTxFilters = () => {
+    setTxSearchTerm('');
+    setTxClassFilter('all');
+    setTxMethodFilter('all');
+    setTxStatusFilter('all');
+    setTxFromDate('');
+    setTxToDate('');
+  };
 
   const formattedToday = new Date().toLocaleDateString('en-IN', {
     day: '2-digit',
@@ -622,18 +873,38 @@ export function FeeView() {
       {/* TAB 3: STRUCTURES & CATEGORIES */}
       {activeTab === 'structures' && (
         <div className="space-y-6">
-          <div className="flex justify-between items-center">
-            <h3 className="text-sm font-bold text-slate-800">Fee Categories & Class Structures</h3>
-            <div className="flex gap-2">
-              <Button variant="outline" size="sm" onClick={() => setIsCategoryOpen(true)} className="h-8 text-xs gap-1.5 rounded-xl">
-                <Plus className="h-3.5 w-3.5" /> Add Category
-              </Button>
-              <Button variant="outline" size="sm" onClick={() => setIsAssignFeeOpen(true)} className="h-8 text-xs gap-1.5 rounded-xl">
-                <Plus className="h-3.5 w-3.5" /> Assign Custom Fee
-              </Button>
-              <Button size="sm" onClick={() => setIsStructureOpen(true)} className="h-8 text-xs bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl gap-1.5">
-                <Layers className="h-3.5 w-3.5" /> New Class Structure
-              </Button>
+          {!isAdminUser && (
+            <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 flex items-center gap-2.5 text-xs text-amber-800">
+              <Lock className="h-4 w-4 text-amber-600 shrink-0" />
+              <span>
+                <strong>Admin-Only Configuration:</strong> You can view Fee Templates &amp; Categories below, but only a School Administrator can create, edit, or delete templates.
+              </span>
+            </div>
+          )}
+
+          <div className="flex flex-wrap justify-between items-center gap-3">
+            <div>
+              <h3 className="text-sm font-bold text-slate-800">Flexible Fee Templates &amp; Categories</h3>
+              <p className="text-xs text-slate-500">Build reusable multi-head fee plans for classes or assign customized templates per student in Student 360°.</p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {isAdminUser ? (
+                <>
+                  <Button variant="outline" size="sm" onClick={openCreateCategoryModal} className="h-8 text-xs gap-1.5 rounded-xl">
+                    <Plus className="h-3.5 w-3.5" /> Add Category
+                  </Button>
+                  <Button variant="outline" size="sm" onClick={() => setIsAssignFeeOpen(true)} className="h-8 text-xs gap-1.5 rounded-xl">
+                    <Plus className="h-3.5 w-3.5" /> Assign Ad-Hoc Fee
+                  </Button>
+                  <Button size="sm" onClick={openCreateStructureModal} className="h-8 text-xs bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl gap-1.5">
+                    <Layers className="h-3.5 w-3.5" /> New Fee Template
+                  </Button>
+                </>
+              ) : (
+                <Badge variant="outline" className="h-8 px-3 text-xs bg-slate-100 text-slate-600 border-slate-200 gap-1.5">
+                  <Lock className="h-3.5 w-3.5" /> Admin Only Edit
+                </Badge>
+              )}
             </div>
           </div>
 
@@ -642,17 +913,32 @@ export function FeeView() {
               <CardHeader className="p-4 border-b border-slate-100">
                 <CardTitle className="text-sm font-bold text-slate-900">Fee Heads / Categories ({categories.length})</CardTitle>
               </CardHeader>
-              <CardContent className="p-4 space-y-2">
+              <CardContent className="p-4 space-y-2 max-h-[460px] overflow-y-auto">
                 {categories.length === 0 ? (
                   <p className="text-xs text-slate-500">No categories configured.</p>
                 ) : (
                   categories.map((cat) => (
-                    <div key={cat.id} className="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 border border-slate-100">
-                      <div>
-                        <p className="text-xs font-semibold text-slate-900">{cat.name}</p>
-                        {cat.description && <p className="text-[11px] text-slate-500">{cat.description}</p>}
+                    <div key={cat.id} className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-slate-50 border border-slate-100">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <p className="text-xs font-semibold text-slate-900 truncate">{cat.name}</p>
+                          <Badge variant="outline" className="text-[10px] font-mono">{cat.code}</Badge>
+                          {cat.isOptional && <Badge className="text-[9px] bg-amber-100 text-amber-800 border-0">Optional</Badge>}
+                        </div>
+                        <p className="text-[11px] text-slate-500 truncate">
+                          {cat.categoryType || 'FIXED'} {cat.defaultAmount ? `• Default ₹${Number(cat.defaultAmount).toLocaleString()}` : ''}
+                        </p>
                       </div>
-                      <Badge variant="outline" className="text-[10px] font-mono">{cat.code}</Badge>
+                      {isAdminUser && !cat.id.startsWith('fcat_') && (
+                        <div className="flex items-center gap-1 shrink-0">
+                          <Button variant="ghost" size="sm" onClick={() => openEditCategoryModal(cat)} className="h-7 w-7 p-0 text-slate-500 hover:text-indigo-600">
+                            <Pencil className="h-3 w-3" />
+                          </Button>
+                          <Button variant="ghost" size="sm" onClick={() => handleDeleteCategory(cat)} className="h-7 w-7 p-0 text-slate-500 hover:text-rose-600">
+                            <Trash2 className="h-3 w-3" />
+                          </Button>
+                        </div>
+                      )}
                     </div>
                   ))
                 )}
@@ -661,34 +947,60 @@ export function FeeView() {
 
             <Card className="lg:col-span-2 border border-slate-200/80 shadow-sm bg-white rounded-2xl overflow-hidden">
               <CardHeader className="p-4 border-b border-slate-100">
-                <CardTitle className="text-sm font-bold text-slate-900">Active Class Fee Structures ({structures.length})</CardTitle>
+                <CardTitle className="text-sm font-bold text-slate-900">Reusable Fee Templates ({structures.length})</CardTitle>
               </CardHeader>
               <CardContent className="p-0">
                 <Table>
                   <TableHeader className="bg-slate-50">
                     <TableRow>
-                      <TableHead className="text-xs">Structure Name</TableHead>
-                      <TableHead className="text-xs">Class</TableHead>
+                      <TableHead className="text-xs">Template Name</TableHead>
+                      <TableHead className="text-xs">Applicability</TableHead>
+                      <TableHead className="text-xs">Fee Heads</TableHead>
                       <TableHead className="text-xs">Frequency</TableHead>
-                      <TableHead className="text-xs">Due Schedule</TableHead>
-                      <TableHead className="text-xs text-right pr-6">Amount</TableHead>
+                      <TableHead className="text-xs text-right">Total</TableHead>
+                      {isAdminUser && <TableHead className="text-xs text-right pr-4">Actions</TableHead>}
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {structures.length === 0 ? (
                       <TableRow>
-                        <TableCell colSpan={5} className="h-32 text-center text-xs text-slate-500">
-                          No class fee structures created yet. Create one to auto-bill enrolled students.
+                        <TableCell colSpan={isAdminUser ? 6 : 5} className="h-32 text-center text-xs text-slate-500">
+                          No fee templates created yet. Click &quot;New Fee Template&quot; to design one.
                         </TableCell>
                       </TableRow>
                     ) : (
                       structures.map((st) => (
                         <TableRow key={st.id}>
-                          <TableCell className="text-xs font-semibold text-slate-900">{st.name}</TableCell>
+                          <TableCell className="text-xs font-semibold text-slate-900">
+                            <div>{st.name}</div>
+                            {st.description && <div className="text-[11px] font-normal text-slate-400">{st.description}</div>}
+                          </TableCell>
                           <TableCell><Badge variant="outline" className="text-[11px]">{st.className}</Badge></TableCell>
+                          <TableCell className="text-xs text-slate-600">
+                            {Array.isArray(st.heads) ? (
+                              <div className="flex flex-wrap gap-1">
+                                {st.heads.map((h: any, idx: number) => (
+                                  <Badge key={idx} variant="outline" className="text-[10px] bg-slate-50">
+                                    {h.categoryName}: ₹{Number(h.amount || 0).toLocaleString()}
+                                  </Badge>
+                                ))}
+                              </div>
+                            ) : '—'}
+                          </TableCell>
                           <TableCell className="text-xs text-slate-600">{st.frequency}</TableCell>
-                          <TableCell className="text-xs text-slate-500">{st.dueDate || '-'}</TableCell>
-                          <TableCell className="text-right pr-6 text-xs font-bold text-emerald-700">₹{Number(st.totalAmount || 0).toLocaleString()}</TableCell>
+                          <TableCell className="text-right text-xs font-bold text-emerald-700">₹{Number(st.totalAmount || 0).toLocaleString()}</TableCell>
+                          {isAdminUser && (
+                            <TableCell className="text-right pr-4">
+                              <div className="flex justify-end gap-1">
+                                <Button variant="ghost" size="sm" onClick={() => openEditStructureModal(st)} className="h-7 w-7 p-0 text-slate-500 hover:text-indigo-600">
+                                  <Pencil className="h-3.5 w-3.5" />
+                                </Button>
+                                <Button variant="ghost" size="sm" onClick={() => handleDeleteStructure(st)} className="h-7 w-7 p-0 text-slate-500 hover:text-rose-600">
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </Button>
+                              </div>
+                            </TableCell>
+                          )}
                         </TableRow>
                       ))
                     )}
@@ -702,11 +1014,124 @@ export function FeeView() {
 
       {/* TAB 4: PAYMENT HISTORY & REFUNDS */}
       {activeTab === 'payment-history' && (
-        <div className="space-y-6">
+        <div className="space-y-4">
+          {/* Filter Bar */}
+          <Card className="border border-slate-200/80 shadow-sm bg-white rounded-2xl">
+            <CardContent className="p-4 space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end">
+                <div className="space-y-1 lg:col-span-2">
+                  <Label className="text-xs font-semibold text-slate-600">Search Receipt / Student</Label>
+                  <div className="relative">
+                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
+                    <Input
+                      placeholder="Receipt No, student name, ID, remarks..."
+                      value={txSearchTerm}
+                      onChange={(e) => setTxSearchTerm(e.target.value)}
+                      className="pl-9 h-9 text-xs rounded-xl border-slate-200"
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-1">
+                  <Label className="text-xs font-semibold text-slate-600">Class</Label>
+                  <Select value={txClassFilter} onValueChange={setTxClassFilter}>
+                    <SelectTrigger className="h-9 text-xs rounded-xl border-slate-200">
+                      <SelectValue placeholder="All Classes" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">All Classes</SelectItem>
+                      {academicClasses.map((c) => (
+                        <SelectItem key={c.id} value={c.id}>{c.name || c.grade}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="space-y-1">
+                  <Label className="text-xs font-semibold text-slate-600">Payment Method</Label>
+                  <Select value={txMethodFilter} onValueChange={setTxMethodFilter}>
+                    <SelectTrigger className="h-9 text-xs rounded-xl border-slate-200">
+                      <SelectValue placeholder="All Methods" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">All Methods</SelectItem>
+                      <SelectItem value="CASH">Cash</SelectItem>
+                      <SelectItem value="UPI">UPI</SelectItem>
+                      <SelectItem value="CARD">Card</SelectItem>
+                      <SelectItem value="NET_BANKING">Net Banking</SelectItem>
+                      <SelectItem value="CHEQUE">Cheque</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="space-y-1">
+                  <Label className="text-xs font-semibold text-slate-600">Status</Label>
+                  <Select value={txStatusFilter} onValueChange={setTxStatusFilter}>
+                    <SelectTrigger className="h-9 text-xs rounded-xl border-slate-200">
+                      <SelectValue placeholder="All Statuses" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">All Transactions</SelectItem>
+                      <SelectItem value="SUCCESS">Success / Collected</SelectItem>
+                      <SelectItem value="REFUNDED">Refunded Only</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="flex gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={handleResetTxFilters}
+                    className="h-9 text-xs rounded-xl border-slate-200 text-rose-600 hover:bg-rose-50 gap-1"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" /> Reset
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={handleExportFilteredTransactions}
+                    disabled={filteredTransactions.length === 0}
+                    className="h-9 text-xs rounded-xl border-slate-200 text-slate-700 gap-1"
+                  >
+                    <Download className="h-3.5 w-3.5" /> CSV
+                  </Button>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100">
+                <div className="flex flex-wrap items-center gap-3 text-xs">
+                  <div className="flex items-center gap-2">
+                    <span className="text-slate-500 font-medium">From:</span>
+                    <Input type="date" value={txFromDate} onChange={(e) => setTxFromDate(e.target.value)} className="h-8 w-36 text-xs rounded-lg" />
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-slate-500 font-medium">To:</span>
+                    <Input type="date" value={txToDate} onChange={(e) => setTxToDate(e.target.value)} className="h-8 w-36 text-xs rounded-lg" />
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-3 text-xs">
+                  <span className="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 font-medium">
+                    {txFilterSummary.count} record(s)
+                  </span>
+                  <span className="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 font-semibold border border-emerald-200">
+                    Collected: ₹{txFilterSummary.totalSuccess.toLocaleString()}
+                  </span>
+                  <span className="px-2.5 py-1 rounded-lg bg-rose-50 text-rose-700 font-semibold border border-rose-200">
+                    Refunded: ₹{txFilterSummary.totalRefunded.toLocaleString()}
+                  </span>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+
           <Card className="border border-slate-200/80 shadow-sm bg-white rounded-2xl overflow-hidden">
             <CardHeader className="p-5 border-b border-slate-100">
               <CardTitle className="text-base font-bold text-slate-900">Recorded Payment Audit Log</CardTitle>
-              <CardDescription className="text-xs text-slate-500">History of all fee collections and processed refunds</CardDescription>
+              <CardDescription className="text-xs text-slate-500">History of fee collections and processed refunds matching your filters</CardDescription>
             </CardHeader>
             <CardContent className="p-0">
               <div className="overflow-x-auto">
@@ -724,19 +1149,25 @@ export function FeeView() {
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {allTransactions.length === 0 ? (
+                    {filteredTransactions.length === 0 ? (
                       <TableRow>
                         <TableCell colSpan={8} className="h-48 text-center text-xs text-slate-500">
-                          No payment transactions recorded yet.
+                          {allTransactions.length === 0
+                            ? 'No payment transactions recorded yet.'
+                            : 'No payment transactions match the selected filters.'}
                         </TableCell>
                       </TableRow>
                     ) : (
-                      allTransactions.map((trx) => (
+                      filteredTransactions.map((trx) => (
                         <TableRow key={trx.paymentId || trx.trxId} className="border-b border-slate-100 hover:bg-slate-50/70">
                           <TableCell className="pl-6 text-xs font-mono font-bold text-slate-800">{trx.receiptNo || trx.trxId}</TableCell>
                           <TableCell className="text-xs text-slate-600">{new Date(trx.date).toLocaleString()}</TableCell>
                           <TableCell className="text-xs font-medium text-slate-900">
-                            {trx.studentName} <span className="text-[11px] text-slate-400 block">{trx.studentId}</span>
+                            {trx.studentName}
+                            <span className="text-[11px] text-slate-400 block">{trx.studentId}</span>
+                            {trx.refundReason && (
+                              <span className="text-[10px] text-rose-500 block">Refund: {trx.refundReason}</span>
+                            )}
                           </TableCell>
                           <TableCell>
                             <Badge variant="outline" className="bg-indigo-50 text-indigo-700 border-indigo-200 text-[11px]">
@@ -900,83 +1331,293 @@ export function FeeView() {
         </DialogContent>
       </Dialog>
 
-      {/* Create Structure Modal */}
+      {/* Create / Edit Flexible Fee Template Modal (Admin Only) */}
       <Dialog open={isStructureOpen} onOpenChange={setIsStructureOpen}>
-        <DialogContent className="sm:max-w-md bg-white rounded-2xl p-6">
+        <DialogContent className="sm:max-w-2xl bg-white rounded-2xl p-6 max-h-[88vh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle className="text-base font-bold">Create Class Fee Structure</DialogTitle>
+            <DialogTitle className="text-base font-bold flex items-center gap-2">
+              <Layers className="h-4 w-4 text-emerald-600" />
+              {editingStructureId ? 'Edit Fee Template' : 'Create Flexible Fee Template'}
+            </DialogTitle>
+            <DialogDescription className="text-xs text-slate-500">
+              Configure multiple fee heads, calculation rules, class applicability, and due schedule (Admin only).
+            </DialogDescription>
           </DialogHeader>
-          <form onSubmit={handleCreateStructure} className="space-y-3 pt-2">
-            <div>
-              <Label className="text-xs font-semibold">Fee Structure Name *</Label>
-              <Input required placeholder="e.g. Monthly Tuition Q3" value={structName} onChange={(e) => setStructName(e.target.value)} className="h-9 text-xs mt-1" />
-            </div>
-            <div>
-              <Label className="text-xs font-semibold">Target Class *</Label>
-              <Select value={structClassId} onValueChange={setStructClassId}>
-                <SelectTrigger className="h-9 text-xs mt-1"><SelectValue placeholder="Select Class" /></SelectTrigger>
-                <SelectContent>
-                  {academicClasses.map((c) => <SelectItem key={c.id} value={c.id}>{c.name || c.grade}</SelectItem>)}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="grid grid-cols-2 gap-3">
+          <form onSubmit={handleSaveStructure} className="space-y-4 pt-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <Label className="text-xs font-semibold">Fee Category</Label>
-                <Select value={structCategoryId} onValueChange={setStructCategoryId}>
+                <Label className="text-xs font-semibold">Template Name *</Label>
+                <Input required placeholder="e.g. Primary Standard Fee Plan" value={structName} onChange={(e) => setStructName(e.target.value)} className="h-9 text-xs mt-1" />
+              </div>
+              <div>
+                <Label className="text-xs font-semibold">Billing Frequency</Label>
+                <Select value={structFrequency} onValueChange={(v: any) => setStructFrequency(v)}>
                   <SelectTrigger className="h-9 text-xs mt-1"><SelectValue /></SelectTrigger>
                   <SelectContent>
-                    {categories.map((cat) => <SelectItem key={cat.id} value={cat.id}>{cat.name}</SelectItem>)}
+                    <SelectItem value="MONTHLY">Monthly</SelectItem>
+                    <SelectItem value="QUARTERLY">Quarterly</SelectItem>
+                    <SelectItem value="ANNUALLY">Annually</SelectItem>
+                    <SelectItem value="ONE_TIME">One-Time</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
               <div>
-                <Label className="text-xs font-semibold">Amount (₹)</Label>
-                <Input type="number" required value={structAmount} onChange={(e) => setStructAmount(e.target.value)} className="h-9 text-xs mt-1" />
+                <Label className="text-xs font-semibold">Due Date / Schedule</Label>
+                <Input placeholder="e.g. 2026-12-10 or 10th of every month" value={structDueDate} onChange={(e) => setStructDueDate(e.target.value)} className="h-9 text-xs mt-1" />
+              </div>
+              <div>
+                <Label className="text-xs font-semibold">Late Fee Penalty (₹/day)</Label>
+                <Input type="number" min="0" value={structLateFeePerDay} onChange={(e) => setStructLateFeePerDay(e.target.value)} className="h-9 text-xs mt-1" />
               </div>
             </div>
+
             <div>
-              <Label className="text-xs font-semibold">Billing Frequency</Label>
-              <Select value={structFrequency} onValueChange={(v: any) => setStructFrequency(v)}>
-                <SelectTrigger className="h-9 text-xs mt-1"><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="MONTHLY">Monthly</SelectItem>
-                  <SelectItem value="QUARTERLY">Quarterly</SelectItem>
-                  <SelectItem value="ANNUALLY">Annually</SelectItem>
-                  <SelectItem value="ONE_TIME">One-Time</SelectItem>
-                </SelectContent>
-              </Select>
+              <Label className="text-xs font-semibold">Description</Label>
+              <Input placeholder="Optional note explaining who this template applies to" value={structDescription} onChange={(e) => setStructDescription(e.target.value)} className="h-9 text-xs mt-1" />
             </div>
-            <div className="flex justify-end gap-2 pt-2">
+
+            <div className="space-y-2 p-3 rounded-xl bg-slate-50 border border-slate-200/70">
+              <div className="flex items-center justify-between">
+                <Label className="text-xs font-bold text-slate-800">Class Applicability</Label>
+                <div className="flex gap-3 text-xs">
+                  <label className="flex items-center gap-1.5 cursor-pointer">
+                    <input type="radio" checked={structClassScope === 'ALL'} onChange={() => setStructClassScope('ALL')} />
+                    All Classes
+                  </label>
+                  <label className="flex items-center gap-1.5 cursor-pointer">
+                    <input type="radio" checked={structClassScope === 'CUSTOM'} onChange={() => setStructClassScope('CUSTOM')} />
+                    Select Specific Classes
+                  </label>
+                </div>
+              </div>
+              {structClassScope === 'CUSTOM' && (
+                <div className="flex flex-wrap gap-2 pt-1">
+                  {academicClasses.map((c) => {
+                    const checked = structApplicableClassIds.includes(c.id);
+                    return (
+                      <label key={c.id} className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-xs cursor-pointer">
+                        <Checkbox
+                          checked={checked}
+                          onCheckedChange={(chk) =>
+                            setStructApplicableClassIds((prev) =>
+                              chk ? [...prev, c.id] : prev.filter((id) => id !== c.id),
+                            )
+                          }
+                        />
+                        {c.name || c.grade}
+                      </label>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Dynamic Multi-Head Builder */}
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between">
+                <Label className="text-xs font-bold text-slate-800">Fee Heads Breakdown ({structHeads.length})</Label>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    const c = categories[0];
+                    setStructHeads((prev) => [
+                      ...prev,
+                      {
+                        categoryId: c?.id || 'fcat_tuition',
+                        categoryName: c?.name || 'Tuition Fee',
+                        calculationType: 'FIXED',
+                        amount: Number(c?.defaultAmount || 500),
+                        isOptional: false,
+                        isDiscountable: true,
+                      },
+                    ]);
+                  }}
+                  className="h-7 text-xs gap-1"
+                >
+                  <Plus className="h-3 w-3" /> Add Fee Head
+                </Button>
+              </div>
+              <div className="space-y-2 max-h-52 overflow-y-auto pr-1">
+                {structHeads.map((head, idx) => (
+                  <div key={idx} className="grid grid-cols-12 gap-2 items-center p-2.5 rounded-xl bg-slate-50 border border-slate-200/70">
+                    <div className="col-span-4">
+                      <Select
+                        value={head.categoryId}
+                        onValueChange={(val) => {
+                          const cat = categories.find((c) => c.id === val);
+                          setStructHeads((prev) =>
+                            prev.map((h, i) =>
+                              i === idx
+                                ? { ...h, categoryId: val, categoryName: cat?.name || h.categoryName, amount: Number(cat?.defaultAmount || h.amount || 0) }
+                                : h,
+                            ),
+                          );
+                        }}
+                      >
+                        <SelectTrigger className="h-8 text-xs bg-white"><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                          {categories.map((cat) => <SelectItem key={cat.id} value={cat.id}>{cat.name}</SelectItem>)}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="col-span-3">
+                      <Select
+                        value={head.calculationType || 'FIXED'}
+                        onValueChange={(v) =>
+                          setStructHeads((prev) =>
+                            prev.map((h, i) => (i === idx ? { ...h, calculationType: v as any, isOptional: v === 'OPTIONAL' } : h)),
+                          )
+                        }
+                      >
+                        <SelectTrigger className="h-8 text-xs bg-white"><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="FIXED">Fixed (₹)</SelectItem>
+                          <SelectItem value="PERCENT_OF_BASE">% of Fixed</SelectItem>
+                          <SelectItem value="OPTIONAL">Optional (₹)</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="col-span-2">
+                      {head.calculationType === 'PERCENT_OF_BASE' ? (
+                        <Input
+                          type="number"
+                          min="0"
+                          max="100"
+                          placeholder="%"
+                          value={head.percentage ?? 0}
+                          onChange={(e) =>
+                            setStructHeads((prev) =>
+                              prev.map((h, i) => (i === idx ? { ...h, percentage: Number(e.target.value || 0) } : h)),
+                            )
+                          }
+                          className="h-8 text-xs bg-white"
+                        />
+                      ) : (
+                        <Input
+                          type="number"
+                          min="0"
+                          placeholder="₹"
+                          value={head.amount}
+                          onChange={(e) =>
+                            setStructHeads((prev) =>
+                              prev.map((h, i) => (i === idx ? { ...h, amount: Number(e.target.value || 0) } : h)),
+                            )
+                          }
+                          className="h-8 text-xs bg-white"
+                        />
+                      )}
+                    </div>
+                    <div className="col-span-2 flex items-center gap-1 text-[10px] text-slate-600">
+                      <Checkbox
+                        checked={head.isDiscountable !== false}
+                        onCheckedChange={(chk) =>
+                          setStructHeads((prev) =>
+                            prev.map((h, i) => (i === idx ? { ...h, isDiscountable: Boolean(chk) } : h)),
+                          )
+                        }
+                      />
+                      Discountable
+                    </div>
+                    <div className="col-span-1 text-right">
+                      {structHeads.length > 1 && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => setStructHeads((prev) => prev.filter((_, i) => i !== idx))}
+                          className="h-7 w-7 p-0 text-rose-500"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <div className="flex items-center justify-between p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs">
+                <span className="font-semibold text-emerald-800">Calculated Gross Template Total</span>
+                <span className="text-sm font-extrabold text-emerald-800">₹{structPreviewTotal.toLocaleString()}</span>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap gap-4 pt-1 text-xs text-slate-700">
+              <label className="flex items-center gap-2 cursor-pointer">
+                <Checkbox checked={structAutoGenerate} onCheckedChange={(c) => setStructAutoGenerate(Boolean(c))} />
+                Auto-assign on new admissions
+              </label>
+              {!editingStructureId && (
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <Checkbox checked={structGenerateNow} onCheckedChange={(c) => setStructGenerateNow(Boolean(c))} />
+                  Immediately generate invoice lines for matching enrolled students
+                </label>
+              )}
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
               <Button type="button" variant="outline" onClick={() => setIsStructureOpen(false)} className="h-8 text-xs">Cancel</Button>
-              <Button type="submit" className="h-8 text-xs bg-emerald-600 hover:bg-emerald-700 text-white">Save & Generate Invoices</Button>
+              <Button type="submit" className="h-8 text-xs bg-emerald-600 hover:bg-emerald-700 text-white">
+                {editingStructureId ? 'Update Template' : 'Save Fee Template'}
+              </Button>
             </div>
           </form>
         </DialogContent>
       </Dialog>
 
-      {/* Create Category Modal */}
+      {/* Create / Edit Category Modal (Admin Only) */}
       <Dialog open={isCategoryOpen} onOpenChange={setIsCategoryOpen}>
-        <DialogContent className="sm:max-w-sm bg-white rounded-2xl p-6">
+        <DialogContent className="sm:max-w-md bg-white rounded-2xl p-6">
           <DialogHeader>
-            <DialogTitle className="text-base font-bold">Add Fee Category</DialogTitle>
+            <DialogTitle className="text-base font-bold">{editingCategoryId ? 'Edit Fee Category' : 'Add Flexible Fee Category'}</DialogTitle>
           </DialogHeader>
-          <form onSubmit={handleCreateCategory} className="space-y-3 pt-2">
-            <div>
-              <Label className="text-xs font-semibold">Category Name *</Label>
-              <Input required placeholder="e.g. Sports Activity Fee" value={catName} onChange={(e) => setCatName(e.target.value)} className="h-9 text-xs mt-1" />
+          <form onSubmit={handleSaveCategory} className="space-y-3 pt-2">
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <Label className="text-xs font-semibold">Category Name *</Label>
+                <Input required placeholder="e.g. Robotics Club" value={catName} onChange={(e) => setCatName(e.target.value)} className="h-9 text-xs mt-1" />
+              </div>
+              <div>
+                <Label className="text-xs font-semibold">Short Code *</Label>
+                <Input required placeholder="e.g. ROB" value={catCode} onChange={(e) => setCatCode(e.target.value)} className="h-9 text-xs mt-1 uppercase" />
+              </div>
             </div>
-            <div>
-              <Label className="text-xs font-semibold">Short Code *</Label>
-              <Input required placeholder="e.g. SPT" value={catCode} onChange={(e) => setCatCode(e.target.value)} className="h-9 text-xs mt-1 uppercase" />
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <Label className="text-xs font-semibold">Category Type</Label>
+                <Select value={catType} onValueChange={(v) => setCatType(v as any)}>
+                  <SelectTrigger className="h-9 text-xs mt-1"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="FIXED">Fixed Amount</SelectItem>
+                    <SelectItem value="PERCENTAGE">Percentage Based</SelectItem>
+                    <SelectItem value="OPTIONAL">Optional Add-On</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div>
+                <Label className="text-xs font-semibold">Default Amount (₹)</Label>
+                <Input type="number" min="0" value={catDefaultAmount} onChange={(e) => setCatDefaultAmount(e.target.value)} className="h-9 text-xs mt-1" />
+              </div>
             </div>
             <div>
               <Label className="text-xs font-semibold">Description</Label>
               <Input placeholder="Optional note" value={catDesc} onChange={(e) => setCatDesc(e.target.value)} className="h-9 text-xs mt-1" />
             </div>
+            <div className="flex gap-4 text-xs text-slate-700 pt-1">
+              <label className="flex items-center gap-2 cursor-pointer">
+                <Checkbox checked={catIsOptional} onCheckedChange={(c) => setCatIsOptional(Boolean(c))} />
+                Optional Head
+              </label>
+              <label className="flex items-center gap-2 cursor-pointer">
+                <Checkbox checked={catIsRefundable} onCheckedChange={(c) => setCatIsRefundable(Boolean(c))} />
+                Refundable (e.g. Caution Deposit)
+              </label>
+            </div>
             <div className="flex justify-end gap-2 pt-2">
               <Button type="button" variant="outline" onClick={() => setIsCategoryOpen(false)} className="h-8 text-xs">Cancel</Button>
-              <Button type="submit" className="h-8 text-xs bg-emerald-600 text-white">Create Category</Button>
+              <Button type="submit" className="h-8 text-xs bg-emerald-600 text-white">
+                {editingCategoryId ? 'Update Category' : 'Create Category'}
+              </Button>
             </div>
           </form>
         </DialogContent>
