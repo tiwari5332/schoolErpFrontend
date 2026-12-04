@@ -423,7 +423,9 @@ async function resolveDefaultRoleId(preferred?: string): Promise<string> {
     const roles = res.data?.data?.items || res.data?.items || [];
     const teacherRole = roles.find((r: any) => String(r.key).toUpperCase() === 'TEACHER') || roles[0];
     if (teacherRole?.id) return teacherRole.id;
-  } catch {}
+  } catch {
+    // Fallback to default system teacher role ID.
+  }
   return 'rol_sys_teacher';
 }
 
@@ -640,6 +642,18 @@ export const teacherService = {
 
   async assignSalaryTemplate(templateId: string, payload: { staffIds: string[]; effectiveFrom?: string }): Promise<{ templateId: string; templateName: string; updatedCount: number }> {
     const res = await httpClient.post<any>(`${API_ROUTES.STAFF}/salary-templates/${encodeURIComponent(templateId)}/assign`, payload);
+    return res.data?.data || res.data;
+  },
+
+  async resetStaffPassword(staffId: string): Promise<{
+    reset: boolean;
+    staffId: string;
+    emailSent: boolean;
+    targetEmail: string | null;
+    temporaryPassword: string;
+    message: string;
+  }> {
+    const res = await httpClient.post<any>(`${API_ROUTES.STAFF}/${encodeURIComponent(staffId)}/reset-password`);
     return res.data?.data || res.data;
   },
 };

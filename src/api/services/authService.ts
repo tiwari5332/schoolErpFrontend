@@ -382,6 +382,14 @@ export const authService = {
     });
     return res.data?.data || res.data;
   },
+
+  async logout(refreshToken?: string): Promise<void> {
+    try {
+      await httpClient.post('/auth/logout', refreshToken ? { refreshToken } : {});
+    } catch {
+      // Best-effort revocation; client session still clears cleanly.
+    }
+  },
 };
 
 export default authService;

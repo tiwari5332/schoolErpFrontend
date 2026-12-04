@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -22,36 +22,35 @@ export function CreateExamModal({ isOpen, onClose, onSave }: CreateExamModalProp
   const [title, setTitle] = useState('');
   const [term, setTerm] = useState<'Term 1' | 'Term 2' | 'Mid-Term' | 'Annual' | 'Unit Test'>('Term 1');
   const [classId, setClassId] = useState('');
-  const [startDate, setStartDate] = useState(new Date().toISOString().slice(0, 10));
-  const [endDate, setEndDate] = useState(new Date(Date.now() + 864000000).toISOString().slice(0, 10));
-  const [papers, setPapers] = useState<ExamPaper[]>([]);
+  const [startDate, setStartDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [endDate, setEndDate] = useState(() => new Date(Date.now() + 864000000).toISOString().slice(0, 10));
+  const [customPapers, setCustomPapers] = useState<ExamPaper[] | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  useEffect(() => {
-    if (isOpen) {
-      setStep(1);
-      if (!classId && classes.length > 0) setClassId(classes[0].id);
-      if (papers.length === 0 && subjects.length > 0) {
-        setPapers(
-          subjects.slice(0, 4).map((sub, idx) => ({
-            id: `p_${idx}_${Date.now()}`,
-            subjectId: sub.id,
-            subjectName: sub.name,
-            examDate: startDate,
-            startTime: '09:00',
-            endTime: '12:00',
-            maxMarks: 100,
-            passMarks: 33,
-          }))
-        );
-      }
-    }
-  }, [isOpen, classes, subjects]);
+  const effectiveClassId = classId || classes[0]?.id || '';
+  const defaultPapers = useMemo<ExamPaper[]>(
+    () =>
+      subjects.slice(0, 4).map((sub, idx) => ({
+        id: `p_${idx}_${sub.id}`,
+        subjectId: sub.id,
+        subjectName: sub.name,
+        examDate: startDate,
+        startTime: '09:00',
+        endTime: '12:00',
+        maxMarks: 100,
+        passMarks: 33,
+      })),
+    [subjects, startDate],
+  );
+  const papers = customPapers ?? defaultPapers;
+  const setPapers = (updater: ExamPaper[] | ((prev: ExamPaper[]) => ExamPaper[])) => {
+    setCustomPapers(typeof updater === 'function' ? updater(papers) : updater);
+  };
 
   const handleAddPaper = () => {
     const firstSub = subjects[0];
-    setPapers((prev) => [
-      ...prev,
+    setCustomPapers([
+      ...papers,
       {
         id: `p_${Date.now()}`,
         subjectId: firstSub?.id || '',
@@ -66,32 +65,34 @@ export function CreateExamModal({ isOpen, onClose, onSave }: CreateExamModalProp
   };
 
   const handlePaperChange = (id: string, field: keyof ExamPaper, val: any) => {
-    setPapers((prev) =>
-      prev.map((p) => {
+    setCustomPapers(
+      papers.map((p) => {
         if (p.id !== id) return p;
         if (field === 'subjectId') {
           const found = subjects.find((s) => s.id === val);
           return { ...p, subjectId: val, subjectName: found?.name || p.subjectName };
         }
         return { ...p, [field]: val };
-      })
+      }),
     );
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title.trim() || !classId) return;
+    if (!title.trim() || !effectiveClassId) return;
     try {
       setIsSubmitting(true);
       await onSave({
         title: title.trim(),
         term,
-        classId,
+        classId: effectiveClassId,
         startDate,
         endDate,
         papers: papers.filter((p) => p.subjectId),
       });
       setTitle('');
+      setStep(1);
+      setCustomPapers(null);
       onClose();
     } finally {
       setIsSubmitting(false);
@@ -99,7 +100,15 @@ export function CreateExamModal({ isOpen, onClose, onSave }: CreateExamModalProp
   };
 
   return (
-    <Dialog open={isOpen} onOpenChange={onClose}>
+    <Dialog
+      open={isOpen}
+      onOpenChange={(open) => {
+        if (!open) {
+          setStep(1);
+          onClose();
+        }
+      }}
+    >
       <DialogContent className="max-w-2xl bg-white rounded-2xl p-6 border border-slate-200/80 shadow-2xl">
         <DialogHeader className="border-b border-slate-100 pb-3">
           <DialogTitle className="text-lg font-bold text-slate-900 flex items-center gap-2">

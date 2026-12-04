@@ -54,55 +54,54 @@ export function StudentFeeStructureTab({
   // Invoice generation inputs
   const [schoolFeeDueDay, setSchoolFeeDueDay] = useState<number>(10);
   const [schoolFeeDueSchedule, setSchoolFeeDueSchedule] = useState<string>('10th of every month');
-  const [billPeriod, setBillPeriod] = useState<string>(new Date().toISOString().slice(0, 7));
-  const [billDueDate, setBillDueDate] = useState<string>(`${new Date().toISOString().slice(0, 7)}-10`);
+  const [billPeriod, setBillPeriod] = useState<string>(() => new Date().toISOString().slice(0, 7));
+  const billDueDate = /^\d{4}-\d{2}$/.test(billPeriod)
+    ? `${billPeriod}-${String(schoolFeeDueDay).padStart(2, '0')}`
+    : `${new Date().toISOString().slice(0, 7)}-10`;
 
   // Collect modal
   const [isPayOpen, setIsPayOpen] = useState(false);
 
-  const loadTemplateData = async () => {
-    try {
-      setIsLoading(true);
-      const [tplData, cats] = await Promise.all([
-        feeService.getStudentFeeTemplate(student.id),
-        feeService.getCategories(),
-      ]);
-      setCategories(cats);
-      setTemplates(tplData?.availableTemplates || []);
-      const dueDay = Number((tplData as any)?.schoolFeeDueDay);
-      if (Number.isFinite(dueDay) && dueDay >= 1 && dueDay <= 28) {
-        setSchoolFeeDueDay(Math.trunc(dueDay));
-      }
-      if ((tplData as any)?.schoolFeeDueSchedule) {
-        setSchoolFeeDueSchedule((tplData as any).schoolFeeDueSchedule);
-      }
-      const plan = tplData?.plan;
-      if (plan) {
-        setPlanMeta(plan);
-        setSelectedTemplateId(plan.templateId || 'CUSTOM');
-        setTemplateName(plan.templateName || 'Custom Fee Structure');
-        setFrequency((plan.frequency as any) || 'MONTHLY');
-        setHeads(Array.isArray(plan.heads) ? plan.heads : []);
-        setDiscountType((plan.discountType as any) || 'NONE');
-        setDiscountValue(String(plan.discountValue || 0));
-        setDiscountReason(plan.discountReason || '');
-      }
-    } catch {
-      setTemplates([]);
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
   useEffect(() => {
-    if (student?.id) loadTemplateData();
+    if (!student?.id) return;
+    let cancelled = false;
+    Promise.all([
+      feeService.getStudentFeeTemplate(student.id),
+      feeService.getCategories(),
+    ])
+      .then(([tplData, cats]) => {
+        if (cancelled) return;
+        setCategories(cats);
+        setTemplates(tplData?.availableTemplates || []);
+        const dueDay = Number((tplData as any)?.schoolFeeDueDay);
+        if (Number.isFinite(dueDay) && dueDay >= 1 && dueDay <= 28) {
+          setSchoolFeeDueDay(Math.trunc(dueDay));
+        }
+        if ((tplData as any)?.schoolFeeDueSchedule) {
+          setSchoolFeeDueSchedule((tplData as any).schoolFeeDueSchedule);
+        }
+        const plan = tplData?.plan;
+        if (plan) {
+          setPlanMeta(plan);
+          setSelectedTemplateId(plan.templateId || 'CUSTOM');
+          setTemplateName(plan.templateName || 'Custom Fee Structure');
+          setFrequency((plan.frequency as any) || 'MONTHLY');
+          setHeads(Array.isArray(plan.heads) ? plan.heads : []);
+          setDiscountType((plan.discountType as any) || 'NONE');
+          setDiscountValue(String(plan.discountValue || 0));
+          setDiscountReason(plan.discountReason || '');
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setTemplates([]);
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [student?.id]);
-
-  useEffect(() => {
-    if (/^\d{4}-\d{2}$/.test(billPeriod)) {
-      setBillDueDate(`${billPeriod}-${String(schoolFeeDueDay).padStart(2, '0')}`);
-    }
-  }, [billPeriod, schoolFeeDueDay]);
 
   const handleSelectTemplate = (tplId: string) => {
     setSelectedTemplateId(tplId);

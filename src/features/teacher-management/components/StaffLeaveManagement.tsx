@@ -24,7 +24,6 @@ const LEAVE_TYPES = ['CASUAL', 'SICK', 'EARNED', 'UNPAID', 'MATERNITY', 'OTHER']
 
 export function StaffLeaveManagement({ teachers }: StaffLeaveManagementProps) {
   const [leaves, setLeaves] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
   const [searchTerm, setSearchTerm] = useState('');
 
@@ -45,17 +44,33 @@ export function StaffLeaveManagement({ teachers }: StaffLeaveManagementProps) {
   const [decisionNote, setDecisionNote] = useState('');
   const [deciding, setDeciding] = useState(false);
 
-  const loadLeaves = () => {
-    setLoading(true);
+  const [loadedFilter, setLoadedFilter] = useState<string>('');
+  const loading = loadedFilter !== statusFilter;
+
+  const loadLeaves = React.useCallback(() => {
     teacherService
       .getLeaves(statusFilter !== 'ALL' ? { status: statusFilter } : {})
       .then((items) => setLeaves(Array.isArray(items) ? items : []))
       .catch(() => setLeaves([]))
-      .finally(() => setLoading(false));
-  };
+      .finally(() => setLoadedFilter(statusFilter));
+  }, [statusFilter]);
 
   useEffect(() => {
-    loadLeaves();
+    let cancelled = false;
+    teacherService
+      .getLeaves(statusFilter !== 'ALL' ? { status: statusFilter } : {})
+      .then((items) => {
+        if (!cancelled) setLeaves(Array.isArray(items) ? items : []);
+      })
+      .catch(() => {
+        if (!cancelled) setLeaves([]);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadedFilter(statusFilter);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [statusFilter]);
 
   const handleApplySubmit = async (e: React.FormEvent) => {

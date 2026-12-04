@@ -61,19 +61,29 @@ export function ReportsFeature() {
     return REPORT_CATALOG.find((r) => r.id === selectedReportId) || null;
   }, [selectedReportId]);
 
-  const [reportData, setReportData] = useState<ReportGeneratedData | null>(null);
-  const [isLoadingReport, setIsLoadingReport] = useState(false);
+  const [reportState, setReportState] = useState<{ key: string; data: ReportGeneratedData | null }>({
+    key: '',
+    data: null,
+  });
+
+  const reportRequestKey = activeReport ? `${activeReport.id}:${JSON.stringify(filters)}` : '';
+  const reportData = activeReport && reportState.key === reportRequestKey ? reportState.data : null;
+  const isLoadingReport = Boolean(activeReport && reportState.key !== reportRequestKey);
 
   React.useEffect(() => {
-    if (!activeReport) {
-      setReportData(null);
-      return;
-    }
-    setIsLoadingReport(true);
+    if (!activeReport || !reportRequestKey) return;
+    let cancelled = false;
     fetchReportData(activeReport.id, filters)
-      .then(setReportData)
-      .finally(() => setIsLoadingReport(false));
-  }, [activeReport, filters]);
+      .then((data) => {
+        if (!cancelled) setReportState({ key: reportRequestKey, data });
+      })
+      .catch(() => {
+        if (!cancelled) setReportState({ key: reportRequestKey, data: null });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeReport, filters, reportRequestKey]);
 
   // Pagination slice
   const paginatedRows = useMemo(() => {

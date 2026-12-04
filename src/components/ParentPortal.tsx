@@ -20,8 +20,26 @@ import {
 } from "lucide-react";
 import { EduTrioLogo } from "./EduTrioLogo";
 import { LogoutConfirmDialog } from "./LogoutConfirmDialog";
-import httpClient from '@/api/httpClient';
+import httpClient, { isCancelledError } from '@/api/httpClient';
+import authService from '@/api/services/authService';
+import useAppStore from '@/store';
 import { toast } from '@/components/ui/Toast';
+
+async function fetchChildPortalBundle(studentId: string, signal?: AbortSignal) {
+  const month = new Date().toISOString().slice(0, 7);
+  const [ov, att, feeRes, resList] = await Promise.all([
+    httpClient.get<any>(`/api/portal/children/${studentId}/overview`, { signal }).catch(() => null),
+    httpClient.get<any>(`/api/portal/children/${studentId}/attendance`, { params: { month }, signal }).catch(() => null),
+    httpClient.get<any>(`/api/portal/children/${studentId}/fees`, { signal }).catch(() => null),
+    httpClient.get<any>(`/api/portal/children/${studentId}/results`, { signal }).catch(() => null),
+  ]);
+  return {
+    overview: ov?.data?.data || ov?.data || null,
+    attendance: att?.data?.data || att?.data || null,
+    fees: feeRes?.data?.data || feeRes?.data || null,
+    results: resList?.data?.data?.items || resList?.data?.items || [],
+  };
+}
 
 export function ParentPortal() {
   const [activeTab, setActiveTab] = useState<'overview' | 'attendance' | 'fees' | 'results' | 'leave' | 'notices'>('overview');
@@ -42,38 +60,48 @@ export function ParentPortal() {
   const [leaveReason, setLeaveReason] = useState('');
 
   useEffect(() => {
-    setIsLoading(true);
+    const controller = new AbortController();
     Promise.all([
-      httpClient.get<any>('/api/portal/children'),
-      httpClient.get<any>('/api/portal/notices').catch(() => null),
+      httpClient.get<any>('/api/portal/children', { signal: controller.signal }),
+      httpClient.get<any>('/api/portal/notices', { signal: controller.signal }).catch(() => null),
     ])
       .then(([childRes, noticeRes]) => {
+        if (controller.signal.aborted) return;
         const list = childRes.data?.data?.items || childRes.data?.items || [];
         setChildren(list);
         if (list.length > 0) setSelectedChildId(list[0].id);
         const noticeList = noticeRes?.data?.data?.items || noticeRes?.data?.items || [];
         setNotices(noticeList);
       })
-      .finally(() => setIsLoading(false));
+      .catch((err) => {
+        if (!isCancelledError(err) && !controller.signal.aborted) {
+          setChildren([]);
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setIsLoading(false);
+      });
+    return () => controller.abort();
   }, []);
 
-  const loadChildData = async (studentId: string) => {
-    if (!studentId) return;
-    const month = new Date().toISOString().slice(0, 7);
-    const [ov, att, feeRes, resList] = await Promise.all([
-      httpClient.get<any>(`/api/portal/children/${studentId}/overview`).catch(() => null),
-      httpClient.get<any>(`/api/portal/children/${studentId}/attendance`, { params: { month } }).catch(() => null),
-      httpClient.get<any>(`/api/portal/children/${studentId}/fees`).catch(() => null),
-      httpClient.get<any>(`/api/portal/children/${studentId}/results`).catch(() => null),
-    ]);
-    setOverview(ov?.data?.data || ov?.data || null);
-    setAttendance(att?.data?.data || att?.data || null);
-    setFees(feeRes?.data?.data || feeRes?.data || null);
-    setResults(resList?.data?.data?.items || resList?.data?.items || []);
+  const applyChildBundle = (bundle: Awaited<ReturnType<typeof fetchChildPortalBundle>>) => {
+    setOverview(bundle.overview);
+    setAttendance(bundle.attendance);
+    setFees(bundle.fees);
+    setResults(bundle.results);
   };
 
   useEffect(() => {
-    if (selectedChildId) loadChildData(selectedChildId);
+    if (!selectedChildId) return;
+    const controller = new AbortController();
+    fetchChildPortalBundle(selectedChildId, controller.signal)
+      .then((bundle) => {
+        if (!controller.signal.aborted) {
+          applyChildBundle(bundle);
+        }
+      })
+      .catch(() => {});
+    return () => controller.abort();
   }, [selectedChildId]);
 
   const handlePayOnline = async () => {
@@ -95,7 +123,8 @@ export function ParentPortal() {
       });
       const receipt = confirmRes.data?.data?.receiptNo || '';
       toast.success(`Online fee payment confirmed! Receipt ${receipt}`);
-      await loadChildData(selectedChildId);
+      const refreshed = await fetchChildPortalBundle(selectedChildId);
+      applyChildBundle(refreshed);
     } catch (e: any) {
       toast.error(e?.message || 'Online fee payment failed.');
     } finally {
@@ -120,8 +149,10 @@ export function ParentPortal() {
   };
 
   const handleLogout = () => {
-    localStorage.removeItem('auth_token');
-    window.location.href = '/login';
+    authService.logout().catch(() => {}).finally(() => {
+      useAppStore.getState().clearSession();
+      window.location.href = '/login';
+    });
   };
 
   const selectedChild = children.find((c) => c.id === selectedChildId);
@@ -221,7 +252,7 @@ export function ParentPortal() {
                     ) : (
                       <div className="space-y-2">
                         {overview.timetableToday.map((t: any, i: number) => (
-                          <div key={i} className="p-2.5 rounded-lg bg-slate-50 border border-slate-100 flex justify-between text-xs">
+                          <div key={`${t.period}-${t.subject}-${i}`} className="p-2.5 rounded-lg bg-slate-50 border border-slate-100 flex justify-between text-xs">
                             <span className="font-semibold text-slate-800">{t.period}: {t.subject}</span>
                             <span className="text-slate-500">{t.teacher}</span>
                           </div>

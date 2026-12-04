@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -34,22 +34,22 @@ export function ProfileView() {
   });
 
   const [isEditing, setIsEditing] = useState(false);
-  const [editForm, setEditForm] = useState<AdminProfileDTO>({
-    name: '',
-    email: '',
-    phone: '',
-    role: '',
-    schoolName: '',
-    address: '',
-    joinDate: '',
-  });
+  const [editForm, setEditForm] = useState<AdminProfileDTO>(() => ({
+    name: profile?.name || '',
+    email: profile?.email || '',
+    phone: profile?.phone || '',
+    role: profile?.role || '',
+    schoolName: profile?.schoolName || '',
+    address: profile?.address || '',
+    joinDate: profile?.joinDate || '',
+  }));
+  const passwordTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Sync edit form when profile data loads
   useEffect(() => {
-    if (profile) {
-      setEditForm(profile);
-    }
-  }, [profile]);
+    return () => {
+      if (passwordTimerRef.current) clearTimeout(passwordTimerRef.current);
+    };
+  }, []);
 
   // 2. Mutation to update profile via API
   const updateProfileMutation = useMutation({
@@ -81,7 +81,8 @@ export function ProfileView() {
       setPasswordError('');
       setPasswordSaved(true);
       toast.success('Password changed successfully');
-      setTimeout(() => setPasswordSaved(false), 3000);
+      if (passwordTimerRef.current) clearTimeout(passwordTimerRef.current);
+      passwordTimerRef.current = setTimeout(() => setPasswordSaved(false), 3000);
     },
     onError: (err: any) => {
       setPasswordError(err?.message || 'Failed to change password. Please verify your current password.');
@@ -205,8 +206,8 @@ export function ProfileView() {
             <Button
               variant={isEditing ? 'outline' : 'default'}
               onClick={() => {
-                if (isEditing) {
-                  setEditForm(currentProfile);
+                if (profile) {
+                  setEditForm(profile);
                 }
                 setIsEditing(!isEditing);
               }}

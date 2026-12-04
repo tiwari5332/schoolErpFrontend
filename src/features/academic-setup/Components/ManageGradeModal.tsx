@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -16,51 +16,51 @@ interface ManageGradeModalProps {
 }
 
 export function ManageGradeModal({ isOpen, onClose, onSave, gradeData, departments = [] }: ManageGradeModalProps) {
-  const [gradeName, setGradeName] = useState('');
-  const [sectionsInput, setSectionsInput] = useState('');
-  const [departmentId, setDepartmentId] = useState<string>('');
-  const [sequenceOrder, setSequenceOrder] = useState<number>(1);
-  const [stream, setStream] = useState<'Science' | 'Commerce' | 'Arts' | 'General'>('General');
+  return (
+    <Dialog open={isOpen} onOpenChange={(open) => { if (!open) onClose(); }}>
+      {isOpen && (
+        <ManageGradeModalContent
+          key={gradeData?.id || 'new'}
+          onClose={onClose}
+          onSave={onSave}
+          gradeData={gradeData}
+          departments={departments}
+        />
+      )}
+    </Dialog>
+  );
+}
 
-  const [isDeptTouched, setIsDeptTouched] = useState(false);
+function ManageGradeModalContent({ onClose, onSave, gradeData, departments = [] }: Omit<ManageGradeModalProps, 'isOpen'>) {
+  const initialName = gradeData
+    ? gradeData.name || (gradeData as any).grade || (gradeData as any).gradeName || (gradeData as any).className || ''
+    : '';
+  const initialDept = gradeData
+    ? gradeData.departmentId || (gradeData as any).deptId || (gradeData as any).department?.id || ''
+    : '';
+  const initialSeq = gradeData
+    ? Math.max(1, Number(gradeData.sequenceOrder ?? (gradeData as any).sequence ?? (gradeData as any).order ?? 1) || 1)
+    : 1;
+  const initialStream = gradeData
+    ? gradeData.stream || (gradeData as any).academicStream || 'General'
+    : 'General';
+  const initialSections =
+    gradeData && Array.isArray(gradeData.sections)
+      ? gradeData.sections.map((s: any) => s.name || s).filter(Boolean).join(', ')
+      : '';
+
+  const [gradeName, setGradeName] = useState(initialName);
+  const [sectionsInput, setSectionsInput] = useState(initialSections);
+  const [departmentId, setDepartmentId] = useState<string>(initialDept);
+  const [sequenceOrder, setSequenceOrder] = useState<number>(initialSeq);
+  const [stream, setStream] = useState<'Science' | 'Commerce' | 'Arts' | 'General'>(initialStream);
+
+  const [_isDeptTouched, setIsDeptTouched] = useState(false);
   const [isSeqTouched, setIsSeqTouched] = useState(false);
   const [isSectionsTouched, setIsSectionsTouched] = useState(false);
   const [hasAttemptedSubmit, setHasAttemptedSubmit] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [apiError, setApiError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (isOpen && gradeData) {
-      const extractedName = gradeData.name || (gradeData as any).grade || (gradeData as any).gradeName || (gradeData as any).className || '';
-      const extractedDept = gradeData.departmentId || (gradeData as any).deptId || (gradeData as any).department?.id || '';
-      const rawSeq = gradeData.sequenceOrder ?? (gradeData as any).sequence ?? (gradeData as any).order ?? 1;
-      const extractedSeq = Math.max(1, Number(rawSeq) || 1);
-      const extractedStream = gradeData.stream || (gradeData as any).academicStream || 'General';
-
-      const existingSections = Array.isArray(gradeData.sections)
-        ? gradeData.sections.map((s: any) => s.name || s).filter(Boolean).join(', ')
-        : '';
-
-      setGradeName(extractedName);
-      setSectionsInput(existingSections);
-      setDepartmentId(extractedDept);
-      setSequenceOrder(extractedSeq);
-      setStream(extractedStream);
-    } else if (isOpen && !gradeData) {
-      setGradeName('');
-      setSectionsInput('');
-      setDepartmentId(''); // Blank initially for new grade creation
-      setSequenceOrder(1);
-      setStream('General');
-    }
-    // Reset touched and submission error states when modal opens/resets
-    setIsDeptTouched(false);
-    setIsSeqTouched(false);
-    setIsSectionsTouched(false);
-    setHasAttemptedSubmit(false);
-    setApiError(null);
-    setIsSubmitting(false);
-  }, [isOpen, gradeData]);
+  const [_apiError, setApiError] = useState<string | null>(null);
 
   const parsedSectionNames = sectionsInput
     .split(',')
@@ -112,8 +112,7 @@ export function ManageGradeModal({ isOpen, onClose, onSave, gradeData, departmen
   };
 
   return (
-    <Dialog open={isOpen} onOpenChange={onClose}>
-      <DialogContent className="sm:max-w-[480px] bg-white border-slate-200">
+    <DialogContent className="sm:max-w-[480px] bg-white border-slate-200">
         <DialogHeader>
           <div className="flex items-center gap-3 mb-2">
             <div className="p-3 bg-cyan-100 text-cyan-600 rounded-xl shrink-0">
@@ -256,7 +255,6 @@ export function ManageGradeModal({ isOpen, onClose, onSave, gradeData, departmen
           </Button>
         </DialogFooter>
       </DialogContent>
-    </Dialog>
   );
 }
 

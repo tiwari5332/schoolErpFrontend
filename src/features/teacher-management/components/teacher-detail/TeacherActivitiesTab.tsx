@@ -15,25 +15,32 @@ interface TeacherActivitiesTabProps {
 
 export function TeacherActivitiesTab({ teacher, onUpdated }: TeacherActivitiesTabProps) {
   const [leaves, setLeaves] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [notes, setNotes] = useState<string>((teacher as any)?.notes || '');
+  const [loadedTeacherId, setLoadedTeacherId] = useState<string>('');
+  const [customNotes, setCustomNotes] = useState<{ teacherId: string; notes: string } | null>(null);
   const [savingNotes, setSavingNotes] = useState(false);
 
-  useEffect(() => {
-    setNotes((teacher as any)?.notes || '');
-  }, [(teacher as any)?.notes]);
+  const teacherNotesProp = String((teacher as any)?.notes || '');
+  const notes = customNotes && customNotes.teacherId === (teacher?.id || '') ? customNotes.notes : teacherNotesProp;
+  const setNotes = (val: string) => setCustomNotes({ teacherId: teacher?.id || '', notes: val });
+  const loading = Boolean(teacher?.id && loadedTeacherId !== teacher.id);
 
   useEffect(() => {
-    if (!teacher?.id) {
-      setLoading(false);
-      return;
-    }
-    setLoading(true);
+    if (!teacher?.id) return;
+    let cancelled = false;
     teacherService
       .getLeaves({ staffId: teacher.id })
-      .then((list) => setLeaves(Array.isArray(list) ? list : []))
-      .catch(() => setLeaves([]))
-      .finally(() => setLoading(false));
+      .then((list) => {
+        if (!cancelled) setLeaves(Array.isArray(list) ? list : []);
+      })
+      .catch(() => {
+        if (!cancelled) setLeaves([]);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadedTeacherId(teacher.id);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [teacher?.id]);
 
   const handleSaveNotes = async () => {

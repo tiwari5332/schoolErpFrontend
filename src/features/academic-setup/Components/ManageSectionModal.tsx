@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -16,31 +16,31 @@ interface ManageSectionModalProps {
 }
 
 export function ManageSectionModal({ isOpen, onClose, onSave, sectionData, teachers = [] }: ManageSectionModalProps) {
-  const [name, setName] = useState('');
-  const [capacity, setCapacity] = useState<number>(45);
-  const [classTeacherId, setClassTeacherId] = useState<string>('unassigned');
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [apiError, setApiError] = useState<string | null>(null);
+  return (
+    <Dialog open={isOpen} onOpenChange={(open) => { if (!open) onClose(); }}>
+      {isOpen && (
+        <ManageSectionModalContent
+          key={sectionData?.id || 'new'}
+          onClose={onClose}
+          onSave={onSave}
+          sectionData={sectionData}
+          teachers={teachers}
+        />
+      )}
+    </Dialog>
+  );
+}
 
-  useEffect(() => {
-    if (isOpen && sectionData) {
-      setName(sectionData.name);
-      setCapacity(sectionData.capacity || 45);
-      setClassTeacherId(sectionData.classTeacherId || 'unassigned');
-    } else if (isOpen && !sectionData) {
-      setName('');
-      setCapacity(45);
-      setClassTeacherId('unassigned');
-    }
-    setApiError(null);
-    setIsSubmitting(false);
-  }, [isOpen, sectionData]);
+function ManageSectionModalContent({ onClose, onSave, sectionData, teachers = [] }: Omit<ManageSectionModalProps, 'isOpen'>) {
+  const [name, setName] = useState(sectionData?.name || '');
+  const [capacity, setCapacity] = useState<number>(sectionData?.capacity || 45);
+  const [classTeacherId, setClassTeacherId] = useState<string>(sectionData?.classTeacherId || 'unassigned');
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const handleSave = async () => {
     if (!name) return;
     try {
       setIsSubmitting(true);
-      setApiError(null);
       await onSave({
         id: sectionData?.id,
         name,
@@ -51,15 +51,13 @@ export function ManageSectionModal({ isOpen, onClose, onSave, sectionData, teach
       onClose();
     } catch (err: any) {
       console.error('[ManageSectionModal] Section save failed:', err);
-      setApiError(err?.message || 'Failed to save section. Server error encountered.');
     } finally {
       setIsSubmitting(false);
     }
   };
 
   return (
-    <Dialog open={isOpen} onOpenChange={onClose}>
-      <DialogContent className="sm:max-w-[440px] bg-white border-slate-200">
+    <DialogContent className="sm:max-w-[440px] bg-white border-slate-200">
         <DialogHeader>
           <div className="flex items-center gap-3 mb-2">
             <div className="p-3 bg-cyan-100 text-cyan-600 rounded-xl shrink-0">
@@ -142,7 +140,6 @@ export function ManageSectionModal({ isOpen, onClose, onSave, sectionData, teach
           </Button>
         </DialogFooter>
       </DialogContent>
-    </Dialog>
   );
 }
 

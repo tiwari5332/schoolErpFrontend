@@ -4,7 +4,9 @@ import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { Eye, Edit, Trash2, Inbox, CreditCard } from "lucide-react";
+import { Eye, Edit, Trash2, Inbox, CreditCard, KeyRound } from "lucide-react";
+import { useAppStore } from "@/store";
+import { StaffResetPasswordModal } from "./StaffResetPasswordModal";
 import { 
   Pagination, 
   PaginationContent, 
@@ -27,6 +29,12 @@ export function TeacherTable({ teachers = [], onViewTeacher, onEditTeacher, onDe
   const safeTeachers = Array.isArray(teachers) ? teachers : [];
   const [currentPage, setCurrentPage] = useState(1);
   const [idCardTeacher, setIdCardTeacher] = useState<Teacher | null>(null);
+  const [resetPasswordTeacher, setResetPasswordTeacher] = useState<Teacher | null>(null);
+  const currentUser = useAppStore((s) => s.user);
+  const roleKey = String(currentUser?.roleKey || currentUser?.role || '').toUpperCase();
+  const isSchoolAdmin =
+    Boolean(currentUser?.isPlatformOwner) ||
+    ['PLATFORM_OWNER', 'SUPER_ADMIN', 'ADMIN', 'SCHOOL_ADMIN'].includes(roleKey);
   const itemsPerPage = 8;
 
   const totalPages = Math.max(1, Math.ceil(safeTeachers.length / itemsPerPage));
@@ -63,8 +71,8 @@ export function TeacherTable({ teachers = [], onViewTeacher, onEditTeacher, onDe
                   </TableCell>
                 </TableRow>
               ) : (
-                paginatedTeachers.map((teacher) => (
-                  <TableRow key={teacher.id || Math.random()} className="border-slate-100 hover:bg-slate-50/50 transition-colors">
+                paginatedTeachers.map((teacher, idx) => (
+                  <TableRow key={teacher.id || teacher.email || `teacher-row-${idx}`} className="border-slate-100 hover:bg-slate-50/50 transition-colors">
                     <TableCell className="pl-6">
                       <div className="flex items-center gap-3">
                         <Avatar className="h-9 w-9 ring-1 ring-slate-200">
@@ -178,6 +186,17 @@ export function TeacherTable({ teachers = [], onViewTeacher, onEditTeacher, onDe
                         >
                           <Edit className="h-4 w-4" />
                         </Button>
+                        {isSchoolAdmin && (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="h-8 w-8 p-0 hover:bg-amber-50 text-amber-600 rounded-lg transition-all"
+                            onClick={() => setResetPasswordTeacher(teacher)}
+                            title="Reset Staff Password"
+                          >
+                            <KeyRound className="h-4 w-4" />
+                          </Button>
+                        )}
                         <Button 
                           variant="ghost" 
                           size="sm" 
@@ -236,6 +255,13 @@ export function TeacherTable({ teachers = [], onViewTeacher, onEditTeacher, onDe
         teacher={idCardTeacher}
         isOpen={Boolean(idCardTeacher)}
         onClose={() => setIdCardTeacher(null)}
+      />
+      <StaffResetPasswordModal
+        open={Boolean(resetPasswordTeacher)}
+        onOpenChange={(open) => {
+          if (!open) setResetPasswordTeacher(null);
+        }}
+        staff={resetPasswordTeacher}
       />
     </Card>
   );

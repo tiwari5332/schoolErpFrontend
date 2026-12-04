@@ -13,19 +13,17 @@ interface TeacherScheduleTabProps {
 }
 
 export function TeacherScheduleTab({ teacher }: TeacherScheduleTabProps) {
-  const [loading, setLoading] = useState(true);
+  const [loadedTeacherId, setLoadedTeacherId] = useState('');
   const [sessions, setSessions] = useState<ScheduleSession[]>([]);
   const [slots, setSlots] = useState<TimeSlot[]>([]);
   const [subjects, setSubjects] = useState<Subject[]>([]);
   const [classes, setClasses] = useState<ClassSection[]>([]);
 
+  const loading = Boolean(teacher?.id && loadedTeacherId !== teacher.id);
+
   useEffect(() => {
-    if (!teacher?.id) {
-      setLoading(false);
-      return;
-    }
+    if (!teacher?.id) return;
     let mounted = true;
-    setLoading(true);
     Promise.all([
       ScheduleApi.getSessionsByTeacher(teacher.id).catch(() => []),
       ScheduleApi.getTimeSlots().catch(() => []),
@@ -40,7 +38,7 @@ export function TeacherScheduleTab({ teacher }: TeacherScheduleTabProps) {
         setClasses(cls);
       })
       .finally(() => {
-        if (mounted) setLoading(false);
+        if (mounted) setLoadedTeacherId(teacher.id);
       });
     return () => {
       mounted = false;

@@ -31,34 +31,44 @@ export function StudentPromotionWizardModal({
   academicYears = [],
   onExecutePromotion,
 }: StudentPromotionWizardModalProps) {
+  return (
+    <Dialog open={isOpen} onOpenChange={(open) => { if (!open) onClose(); }}>
+      {isOpen && (
+        <StudentPromotionWizardContent
+          onClose={onClose}
+          classes={classes}
+          students={students}
+          academicYears={academicYears}
+          onExecutePromotion={onExecutePromotion}
+        />
+      )}
+    </Dialog>
+  );
+}
+
+function StudentPromotionWizardContent({
+  onClose,
+  classes = [],
+  students = [],
+  academicYears = [],
+  onExecutePromotion,
+}: Omit<StudentPromotionWizardModalProps, 'isOpen'>) {
+  const firstClass = classes[0]?.id || 'all';
+  const firstSection = (classes[0]?.sections || classes.flatMap(c => c.sections || []))[0]?.id || '';
+  const initialTargetClass = classes[1]?.id || firstClass;
+  const initialTargetSection = (classes.find(c => c.id === initialTargetClass)?.sections || [])[0]?.id || firstSection;
+
   const [step, setStep] = useState<number>(1);
   const [sourceYearId, setSourceYearId] = useState<string>(academicYears[0]?.id || '');
-  const [sourceClassId, setSourceClassId] = useState<string>('all');
-  const [sourceSectionId, setSourceSectionId] = useState<string>('');
+  const [sourceClassId, setSourceClassId] = useState<string>(firstClass);
+  const [sourceSectionId, setSourceSectionId] = useState<string>(firstSection);
   
   const [targetYearId, setTargetYearId] = useState<string>(academicYears[1]?.id || academicYears[0]?.id || '');
-  const [targetClassId, setTargetClassId] = useState<string>('all');
-  const [targetSectionId, setTargetSectionId] = useState<string>('');
+  const [targetClassId, setTargetClassId] = useState<string>(initialTargetClass);
+  const [targetSectionId, setTargetSectionId] = useState<string>(initialTargetSection);
   
-  const [selectedStudentIds, setSelectedStudentIds] = useState<string[]>([]);
+  const [studentSelectionOverride, setStudentSelectionOverride] = useState<{ sectionId: string; ids: string[] } | null>(null);
   const [isCompleted, setIsCompleted] = useState<boolean>(false);
-
-  // Auto select section when step 1 opens
-  React.useEffect(() => {
-    if (isOpen) {
-      setStep(1);
-      setIsCompleted(false);
-      const firstClass = classes[0]?.id || 'all';
-      setSourceClassId(firstClass);
-      const firstSection = (classes[0]?.sections || classes.flatMap(c => c.sections || []))[0]?.id || '';
-      setSourceSectionId(firstSection);
-      
-      const targetClass = classes[1]?.id || firstClass;
-      setTargetClassId(targetClass);
-      const secondSection = (classes.find(c => c.id === targetClass)?.sections || [])[0]?.id || firstSection;
-      setTargetSectionId(secondSection);
-    }
-  }, [isOpen, classes]);
 
   const filteredSourceClasses = sourceClassId === 'all' 
     ? classes 
@@ -73,21 +83,20 @@ export function StudentPromotionWizardModal({
     return classes.some(c => (c.sections || []).some(sec => sec.id === sourceSectionId && sec.studentIds?.includes(s.id)));
   });
 
-  // When moving to step 2/3, default select all source students
-  React.useEffect(() => {
-    if (sourceStudents.length > 0 && selectedStudentIds.length === 0) {
-      setSelectedStudentIds(sourceStudents.map(s => s.id));
-    }
-  }, [sourceSectionId]);
+  const selectedStudentIds =
+    studentSelectionOverride && studentSelectionOverride.sectionId === sourceSectionId
+      ? studentSelectionOverride.ids
+      : sourceStudents.map(s => s.id);
 
   const toggleStudent = (id: string) => {
-    setSelectedStudentIds(prev =>
-      prev.includes(id) ? prev.filter(sid => sid !== id) : [...prev, id]
-    );
+    const nextIds = selectedStudentIds.includes(id)
+      ? selectedStudentIds.filter(sid => sid !== id)
+      : [...selectedStudentIds, id];
+    setStudentSelectionOverride({ sectionId: sourceSectionId, ids: nextIds });
   };
 
-  const handleSelectAll = () => setSelectedStudentIds(sourceStudents.map(s => s.id));
-  const handleClearAll = () => setSelectedStudentIds([]);
+  const handleSelectAll = () => setStudentSelectionOverride({ sectionId: sourceSectionId, ids: sourceStudents.map(s => s.id) });
+  const handleClearAll = () => setStudentSelectionOverride({ sectionId: sourceSectionId, ids: [] });
 
   const handleExecute = async () => {
     if (!sourceSectionId || !targetSectionId || selectedStudentIds.length === 0) return;
@@ -105,8 +114,7 @@ export function StudentPromotionWizardModal({
   };
 
   return (
-    <Dialog open={isOpen} onOpenChange={onClose}>
-      <DialogContent className="sm:max-w-[600px] bg-white border-slate-200">
+    <DialogContent className="sm:max-w-[600px] bg-white border-slate-200">
         <DialogHeader>
           <div className="flex items-center gap-3">
             <div className="p-3 bg-indigo-100 text-indigo-700 rounded-xl shrink-0">
@@ -382,7 +390,6 @@ export function StudentPromotionWizardModal({
           </DialogFooter>
         )}
       </DialogContent>
-    </Dialog>
   );
 }
 

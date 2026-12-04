@@ -797,7 +797,7 @@ export function CommunicationTabs({
                     </div>
 
                     <p className="text-xs text-slate-500 line-clamp-3 leading-relaxed bg-white p-3 rounded-xl border border-slate-200/60">
-                      "{tpl.body}"
+                      &quot;{tpl.body}&quot;
                     </p>
                   </div>
 

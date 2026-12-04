@@ -7,7 +7,7 @@ import importPlugin from 'eslint-plugin-import'
 import unusedImports from 'eslint-plugin-unused-imports'
 
 export default [
-  { ignores: ['dist'] },
+  { ignores: ['dist', 'tests/storeAndOptimization.bundle.mjs'] },
   {
     files: ['**/*.{js,jsx,ts,tsx}'],
     languageOptions: {
@@ -18,7 +18,6 @@ export default [
         ecmaVersion: 'latest',
         ecmaFeatures: { jsx: true },
         sourceType: 'module',
-        projectService: true, // Use project service instead of project
       },
     },
     settings: { react: { version: '19.0' } },

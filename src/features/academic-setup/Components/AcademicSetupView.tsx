@@ -28,7 +28,6 @@ export function AcademicSetupView() {
   const {
     academicYears,
     configuringYearId,
-    setConfiguringYearId,
     departments,
     classes,
     students,
@@ -233,7 +232,7 @@ export function AcademicSetupView() {
               <Info className="h-4 w-4" />
             </div>
             <p className="text-xs font-medium">
-              You're setting up structure for <span className="font-bold">{configuringYearObj.name} ({configuringYearObj.status})</span>. Changes made here are saved separately and won't affect the active <span className="font-semibold">{currentActiveYearObj?.name}</span> session.
+              You&apos;re setting up structure for <span className="font-bold">{configuringYearObj.name} ({configuringYearObj.status})</span>. Changes made here are saved separately and won&apos;t affect the active <span className="font-semibold">{currentActiveYearObj?.name}</span> session.
             </p>
           </div>
           <Button
@@ -322,144 +321,144 @@ export function AcademicSetupView() {
                   </TabsTrigger>
                 </TabsList>
 
-              <TabsContent value="departments" className="mt-0 focus-visible:outline-none">
-                <DepartmentsTab 
-                  departments={departments} 
-                  teachers={setupTeachers}
-                  classes={classes}
-                  subjects={subjects}
-                  students={students}
-                  isLoading={isDeptsLoading}
-                  onAddDepartment={() => {
-                    setEditingDept(null);
-                    setIsDeptModalOpen(true);
-                  }}
-                  onEditDepartment={(dept) => {
-                    setEditingDept(dept);
-                    setIsDeptModalOpen(true);
-                  }}
-                  onDeleteDepartment={triggerDeleteDepartment}
-                  onViewDepartment={(dept) => {
-                    setViewingDept(dept);
-                    setIsDeptDrawerOpen(true);
-                  }}
-                  onToggleStatus={handleToggleDepartmentStatus}
-                />
-              </TabsContent>
-
-              <TabsContent value="classes" className="mt-0 focus-visible:outline-none">
-                <ClassesTab 
-                  classes={classes} 
-                  teachers={setupTeachers}
-                  departments={departments}
-                  classSubjects={classSubjects}
-                  isLoading={isClassesLoading}
-                  onAddGrade={() => {
-                    setEditingGrade(null);
-                    setIsGradeModalOpen(true);
-                  }}
-                  onEditGrade={(classGrp) => {
-                    setEditingGrade(classGrp);
-                    setIsGradeModalOpen(true);
-                  }}
-                  onDeleteGrade={triggerDeleteGrade}
-                  onAddSection={(classGrpId) => {
-                    setEditingSection({ classGrpId, section: null });
-                    setIsSectionModalOpen(true);
-                  }}
-                  onEditSection={(classGrpId, section) => {
-                    setEditingSection({ classGrpId, section });
-                    setIsSectionModalOpen(true);
-                  }}
-                  onDeleteSection={triggerDeleteSection}
-                  onOpenBulkSectionModal={(classGrpId) => {
-                    setBulkTargetClassGrpId(classGrpId || '');
-                    setIsBulkSectionModalOpen(true);
-                  }}
-                  onOpenPromotionWizard={() => setIsPromotionWizardOpen(true)}
-                  onOpenSubjectMatrixForSection={handleOpenSubjectMatrixForSection}
-                  onAssignClassTeacherInline={handleAssignClassTeacherInline}
-                />
-              </TabsContent>
-
-              <TabsContent value="subjects" className="mt-0 focus-visible:outline-none">
-                {isMatrixViewActive ? (
-                  <SubjectMappingMatrix
+                <TabsContent value="departments" className="mt-0 focus-visible:outline-none">
+                  <DepartmentsTab
+                    departments={departments}
+                    teachers={setupTeachers}
                     classes={classes}
                     subjects={subjects}
-                    classSubjects={classSubjects}
-                    onSaveClassSubjectsBatch={handleSaveClassSubjectsBatch}
-                    initialSectionId={matrixInitialSectionId}
-                    onNavigateBack={() => setIsMatrixViewActive(false)}
+                    students={students}
+                    isLoading={isDeptsLoading}
+                    onAddDepartment={() => {
+                      setEditingDept(null);
+                      setIsDeptModalOpen(true);
+                    }}
+                    onEditDepartment={(dept) => {
+                      setEditingDept(dept);
+                      setIsDeptModalOpen(true);
+                    }}
+                    onDeleteDepartment={triggerDeleteDepartment}
+                    onViewDepartment={(dept) => {
+                      setViewingDept(dept);
+                      setIsDeptDrawerOpen(true);
+                    }}
+                    onToggleStatus={handleToggleDepartmentStatus}
                   />
-                ) : (
-                  <SubjectsTab 
-                    subjects={subjects} 
+                </TabsContent>
+
+                <TabsContent value="classes" className="mt-0 focus-visible:outline-none">
+                  <ClassesTab
                     classes={classes}
+                    teachers={setupTeachers}
                     departments={departments}
                     classSubjects={classSubjects}
-                    onAddSubject={handleAddSubject}
-                    onUpdateSubject={handleUpdateSubject}
-                    onDeleteSubject={handleDeleteSubject}
-                    onAssignSubjectsToClass={handleAssignSubjectsToClass}
-                    onOpenMatrixView={() => setIsMatrixViewActive(true)}
+                    isLoading={isClassesLoading}
+                    onAddGrade={() => {
+                      setEditingGrade(null);
+                      setIsGradeModalOpen(true);
+                    }}
+                    onEditGrade={(classGrp) => {
+                      setEditingGrade(classGrp);
+                      setIsGradeModalOpen(true);
+                    }}
+                    onDeleteGrade={triggerDeleteGrade}
+                    onAddSection={(classGrpId) => {
+                      setEditingSection({ classGrpId, section: null });
+                      setIsSectionModalOpen(true);
+                    }}
+                    onEditSection={(classGrpId, section) => {
+                      setEditingSection({ classGrpId, section });
+                      setIsSectionModalOpen(true);
+                    }}
+                    onDeleteSection={triggerDeleteSection}
+                    onOpenBulkSectionModal={(classGrpId) => {
+                      setBulkTargetClassGrpId(classGrpId || '');
+                      setIsBulkSectionModalOpen(true);
+                    }}
+                    onOpenPromotionWizard={() => setIsPromotionWizardOpen(true)}
+                    onOpenSubjectMatrixForSection={handleOpenSubjectMatrixForSection}
+                    onAssignClassTeacherInline={handleAssignClassTeacherInline}
                   />
-                )}
-              </TabsContent>
+                </TabsContent>
 
-              <TabsContent value="mapping" className="mt-0 focus-visible:outline-none">
-                <StudentMappingTab 
-                  classes={classes} 
-                  students={students}
-                  onAssignStudents={handleAssignStudents}
-                  onUnassignStudents={handleUnassignStudents}
-                  onGenerateRollNumbers={handleGenerateRollNumbers}
-                />
-              </TabsContent>
+                <TabsContent value="subjects" className="mt-0 focus-visible:outline-none">
+                  {isMatrixViewActive ? (
+                    <SubjectMappingMatrix
+                      classes={classes}
+                      subjects={subjects}
+                      classSubjects={classSubjects}
+                      onSaveClassSubjectsBatch={handleSaveClassSubjectsBatch}
+                      initialSectionId={matrixInitialSectionId}
+                      onNavigateBack={() => setIsMatrixViewActive(false)}
+                    />
+                  ) : (
+                    <SubjectsTab
+                      subjects={subjects}
+                      classes={classes}
+                      departments={departments}
+                      classSubjects={classSubjects}
+                      onAddSubject={handleAddSubject}
+                      onUpdateSubject={handleUpdateSubject}
+                      onDeleteSubject={handleDeleteSubject}
+                      onAssignSubjectsToClass={handleAssignSubjectsToClass}
+                      onOpenMatrixView={() => setIsMatrixViewActive(true)}
+                    />
+                  )}
+                </TabsContent>
 
-              <TabsContent value="teacher-mapping" className="mt-0 focus-visible:outline-none">
-                <TeacherMappingTab 
-                  classes={classes}
-                  teachers={setupTeachers as any}
-                  subjects={subjects}
-                  classSubjects={classSubjects}
-                  subjectMappings={subjectMappings}
-                  onSaveMapping={handleSaveSubjectMapping}
-                  onAssignClassTeacher={handleAssignClassTeacherInline}
-                />
-              </TabsContent>
+                <TabsContent value="mapping" className="mt-0 focus-visible:outline-none">
+                  <StudentMappingTab
+                    classes={classes}
+                    students={students}
+                    onAssignStudents={handleAssignStudents}
+                    onUnassignStudents={handleUnassignStudents}
+                    onGenerateRollNumbers={handleGenerateRollNumbers}
+                  />
+                </TabsContent>
 
-              <TabsContent value="grading" className="mt-0 focus-visible:outline-none">
-                <GradingScalesTab
-                  gradeScales={gradeScales}
-                  classes={classes}
-                  onSaveGradeScale={handleSaveGradeScale}
-                  onDeleteGradeScale={handleDeleteGradeScale}
-                />
-              </TabsContent>
+                <TabsContent value="teacher-mapping" className="mt-0 focus-visible:outline-none">
+                  <TeacherMappingTab
+                    classes={classes}
+                    teachers={setupTeachers as any}
+                    subjects={subjects}
+                    classSubjects={classSubjects}
+                    subjectMappings={subjectMappings}
+                    onSaveMapping={handleSaveSubjectMapping}
+                    onAssignClassTeacher={handleAssignClassTeacherInline}
+                  />
+                </TabsContent>
 
-              <TabsContent value="timings" className="mt-0 focus-visible:outline-none">
-                <TimingsAndRoomsTab
-                  workingDaysConfig={workingDaysConfig}
-                  classrooms={classrooms}
-                  houses={houses}
-                  onUpdateWorkingDays={setWorkingDaysConfig}
-                  onSaveWorkingDays={handleSaveWorkingDays}
-                  onSaveClassrooms={setClassrooms}
-                  onCreateRoom={handleCreateRoom}
-                  onDeleteRoom={handleDeleteRoom}
-                  onSaveHouses={setHouses}
-                  onCreateHouse={handleCreateHouse}
-                  onDeleteHouse={handleDeleteHouse}
-                />
-              </TabsContent>
+                <TabsContent value="grading" className="mt-0 focus-visible:outline-none">
+                  <GradingScalesTab
+                    gradeScales={gradeScales}
+                    classes={classes}
+                    onSaveGradeScale={handleSaveGradeScale}
+                    onDeleteGradeScale={handleDeleteGradeScale}
+                  />
+                </TabsContent>
 
-              <TabsContent value="sessions" className="mt-0 focus-visible:outline-none">
-                <SessionsRolloverTab />
-              </TabsContent>
-            </Tabs>
-          </ErrorBoundary>
-        </div>
+                <TabsContent value="timings" className="mt-0 focus-visible:outline-none">
+                  <TimingsAndRoomsTab
+                    workingDaysConfig={workingDaysConfig}
+                    classrooms={classrooms}
+                    houses={houses}
+                    onUpdateWorkingDays={setWorkingDaysConfig}
+                    onSaveWorkingDays={handleSaveWorkingDays}
+                    onSaveClassrooms={setClassrooms}
+                    onCreateRoom={handleCreateRoom}
+                    onDeleteRoom={handleDeleteRoom}
+                    onSaveHouses={setHouses}
+                    onCreateHouse={handleCreateHouse}
+                    onDeleteHouse={handleDeleteHouse}
+                  />
+                </TabsContent>
+
+                <TabsContent value="sessions" className="mt-0 focus-visible:outline-none">
+                  <SessionsRolloverTab />
+                </TabsContent>
+              </Tabs>
+            </ErrorBoundary>
+          </div>
         </>
       )}
 

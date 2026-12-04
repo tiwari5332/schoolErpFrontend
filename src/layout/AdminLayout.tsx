@@ -1,9 +1,11 @@
-import { Outlet, Navigate } from "react-router-dom";
+import { Suspense } from "react";
+import { Outlet, Navigate, useLocation } from "react-router-dom";
 import { SidebarProvider } from "../components/ui/sidebar";
 import { Sidebar } from "./components/Sidebar";
 import { DashboardHeader } from "./components/HeaderComponent";
 import { ToastContainer } from "../components/ui/Toast";
 import { getStoredAuthToken } from "../utils/authStorage";
+import AuthPageSkelton from "@/components/Loaders/AuthPageSkelton";
 
 const menuItems = [
   { id: 'overview', label: 'Dashboard' },
@@ -17,12 +19,11 @@ const getActiveMenuColor = () => {
 };
 
 export function AdminLayout() {
-  // Get active section from URL
-  const path = window.location.pathname;
+  const { pathname } = useLocation();
   const getActiveSection = () => {
-    if (path.includes('students')) return 'students';
-    if (path.includes('teachers')) return 'teachers';
-    if (path.includes('admins')) return 'admins';
+    if (pathname.includes('students')) return 'students';
+    if (pathname.includes('teachers')) return 'teachers';
+    if (pathname.includes('admins')) return 'admins';
     return 'overview';
   };
 
@@ -37,9 +38,7 @@ export function AdminLayout() {
   return (
     <SidebarProvider>
       <div className="flex h-screen w-full">
-        <Sidebar
-
-        />
+        <Sidebar />
 
         <div className="flex-1 flex flex-col overflow-hidden">
           <DashboardHeader
@@ -49,7 +48,9 @@ export function AdminLayout() {
           />
 
           <main className="flex-1 overflow-auto p-6">
-            <Outlet />
+            <Suspense fallback={<AuthPageSkelton />}>
+              <Outlet />
+            </Suspense>
           </main>
         </div>
       </div>

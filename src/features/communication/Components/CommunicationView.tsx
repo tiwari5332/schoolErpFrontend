@@ -60,6 +60,7 @@ export function CommunicationView() {
   const [dashboardAudience, setDashboardAudience] = useState<string>('all');
   const [dashboardChannel, setDashboardChannel] = useState<string>('all');
 
+  const [renderTimestamp] = useState(() => Date.now());
   const safeAnnouncements = useMemo(() => Array.isArray(announcements) ? announcements : [], [announcements]);
   const safeMeetings = useMemo(() => Array.isArray(meetings) ? meetings : [], [meetings]);
   const safeTemplates = useMemo(() => Array.isArray(templates) ? templates : [], [templates]);
@@ -70,7 +71,7 @@ export function CommunicationView() {
     const totalEvents = safeMeetings.length;
     const activeAlerts = safeAnnouncements.filter((a) => {
       const time = a?.sentAt ? new Date(a.sentAt).getTime() : 0;
-      return !isNaN(time) && time > Date.now() - 86400000;
+      return !isNaN(time) && time > renderTimestamp - 86400000;
     }).length;
     const deliveryRate = totalAnnouncements > 0 ? 'Email Active' : 'No Broadcasts';
 
@@ -84,7 +85,7 @@ export function CommunicationView() {
       teachersCount: safeAnnouncements.filter((a) => a?.targetAudience === 'Teachers').length,
       studentsCount: safeAnnouncements.filter((a) => a?.targetAudience === 'Students').length,
     };
-  }, [safeAnnouncements, safeMeetings]);
+  }, [safeAnnouncements, safeMeetings, renderTimestamp]);
 
   const pieData = [
     { name: 'Global School', value: dashboardStats.everyoneCount, color: '#10b981' },

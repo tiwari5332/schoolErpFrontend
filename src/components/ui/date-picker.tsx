@@ -95,21 +95,15 @@ export const DatePicker: React.FC<DatePickerProps> = ({
 
   const selectedDate = parseDate(value);
 
-  // Viewport month & year state
-  const [viewYear, setViewYear] = useState<number>(
-    selectedDate ? selectedDate.getFullYear() : new Date().getFullYear()
-  );
-  const [viewMonth, setViewMonth] = useState<number>(
-    selectedDate ? selectedDate.getMonth() : new Date().getMonth()
-  );
+  const fallbackYear = selectedDate ? selectedDate.getFullYear() : new Date().getFullYear();
+  const fallbackMonth = selectedDate ? selectedDate.getMonth() : new Date().getMonth();
 
-  // Sync view state when value changes externally
-  useEffect(() => {
-    if (selectedDate) {
-      setViewYear(selectedDate.getFullYear());
-      setViewMonth(selectedDate.getMonth());
-    }
-  }, [value]);
+  // Viewport month & year override (auto-resets whenever external value changes)
+  const [navState, setNavState] = useState<{ forValue: string; year: number; month: number } | null>(null);
+  const viewYear = navState && navState.forValue === value ? navState.year : fallbackYear;
+  const viewMonth = navState && navState.forValue === value ? navState.month : fallbackMonth;
+  const setViewYear = (y: number) => setNavState({ forValue: value, year: y, month: viewMonth });
+  const setViewMonth = (m: number) => setNavState({ forValue: value, year: viewYear, month: m });
 
   // Auto-scroll selected year into view when years mode opens
   useEffect(() => {
@@ -145,27 +139,20 @@ export const DatePicker: React.FC<DatePickerProps> = ({
   };
 
   const handlePrevMonth = () => {
-    if (viewMonth === 0) {
-      setViewMonth(11);
-      setViewYear((y) => y - 1);
-    } else {
-      setViewMonth((m) => m - 1);
-    }
+    const nextMonth = viewMonth === 0 ? 11 : viewMonth - 1;
+    const nextYear = viewMonth === 0 ? viewYear - 1 : viewYear;
+    setNavState({ forValue: value, year: nextYear, month: nextMonth });
   };
 
   const handleNextMonth = () => {
-    if (viewMonth === 11) {
-      setViewMonth(0);
-      setViewYear((y) => y + 1);
-    } else {
-      setViewMonth((m) => m + 1);
-    }
+    const nextMonth = viewMonth === 11 ? 0 : viewMonth + 1;
+    const nextYear = viewMonth === 11 ? viewYear + 1 : viewYear;
+    setNavState({ forValue: value, year: nextYear, month: nextMonth });
   };
 
   const handleToday = () => {
     const today = new Date();
-    setViewYear(today.getFullYear());
-    setViewMonth(today.getMonth());
+    setNavState({ forValue: value, year: today.getFullYear(), month: today.getMonth() });
     handleSelectDay(today.getDate());
   };
 

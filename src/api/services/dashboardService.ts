@@ -41,7 +41,9 @@ function formatShortDateLabel(dateStr: string): string {
         return d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short' });
       }
     }
-  } catch {}
+  } catch {
+    // Fallback to raw dateStr when date parsing fails.
+  }
   return dateStr;
 }
 

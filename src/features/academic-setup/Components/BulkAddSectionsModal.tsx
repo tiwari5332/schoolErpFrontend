@@ -15,28 +15,32 @@ interface BulkAddSectionsModalProps {
   selectedClassGrpId?: string;
 }
 
-export function BulkAddSectionsModal({
-  isOpen,
+export function BulkAddSectionsModal(props: BulkAddSectionsModalProps) {
+  return (
+    <Dialog open={props.isOpen} onOpenChange={(open) => { if (!open) props.onClose(); }}>
+      {props.isOpen && (
+        <BulkAddSectionsModalContent
+          key={props.selectedClassGrpId || 'default'}
+          onClose={props.onClose}
+          classes={props.classes}
+          onBulkAdd={props.onBulkAdd}
+          selectedClassGrpId={props.selectedClassGrpId}
+        />
+      )}
+    </Dialog>
+  );
+}
+
+function BulkAddSectionsModalContent({
   onClose,
   classes = [],
   onBulkAdd,
   selectedClassGrpId = '',
-}: BulkAddSectionsModalProps) {
+}: Omit<BulkAddSectionsModalProps, 'isOpen'>) {
   const [classGrpId, setClassGrpId] = useState<string>(selectedClassGrpId || (classes[0]?.id || ''));
   const [rawInput, setRawInput] = useState<string>('A, B, C, D');
   const [capacity, setCapacity] = useState<number>(45);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [apiError, setApiError] = useState<string | null>(null);
-
-  React.useEffect(() => {
-    if (isOpen) {
-      setClassGrpId(selectedClassGrpId || (classes[0]?.id || ''));
-      setRawInput('A, B, C, D');
-      setCapacity(45);
-      setApiError(null);
-      setIsSubmitting(false);
-    }
-  }, [isOpen, selectedClassGrpId, classes]);
 
   const parsedSectionNames = rawInput
     .split(',')
@@ -47,20 +51,17 @@ export function BulkAddSectionsModal({
     if (!classGrpId || parsedSectionNames.length === 0) return;
     try {
       setIsSubmitting(true);
-      setApiError(null);
       await onBulkAdd(classGrpId, parsedSectionNames, capacity);
       onClose();
     } catch (err: any) {
       console.error('[BulkAddSectionsModal] Bulk add sections failed:', err);
-      setApiError(err?.message || 'Failed to bulk create sections. Server error encountered.');
     } finally {
       setIsSubmitting(false);
     }
   };
 
   return (
-    <Dialog open={isOpen} onOpenChange={onClose}>
-      <DialogContent className="sm:max-w-[440px] bg-white border-slate-200">
+    <DialogContent className="sm:max-w-[440px] bg-white border-slate-200">
         <DialogHeader>
           <div className="flex items-center gap-3 mb-1">
             <div className="p-3 bg-cyan-100 text-cyan-700 rounded-xl shrink-0">
@@ -139,7 +140,6 @@ export function BulkAddSectionsModal({
           </Button>
         </DialogFooter>
       </DialogContent>
-    </Dialog>
   );
 }
 

@@ -15,7 +15,9 @@ import {
 } from "lucide-react";
 import { EduTrioLogo } from "./EduTrioLogo";
 import { LogoutConfirmDialog } from "./LogoutConfirmDialog";
-import httpClient from '@/api/httpClient';
+import httpClient, { isCancelledError } from '@/api/httpClient';
+import authService from '@/api/services/authService';
+import useAppStore from '@/store';
 
 export function StudentPortal() {
   const [activeTab, setActiveTab] = useState<'dashboard' | 'schedule' | 'exams' | 'notices'>('dashboard');
@@ -30,39 +32,53 @@ export function StudentPortal() {
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
-    setIsLoading(true);
+    const controller = new AbortController();
     Promise.all([
-      httpClient.get<any>('/api/portal/children'),
-      httpClient.get<any>('/api/portal/notices').catch(() => null),
+      httpClient.get<any>('/api/portal/children', { signal: controller.signal }),
+      httpClient.get<any>('/api/portal/notices', { signal: controller.signal }).catch(() => null),
     ])
       .then(([stuRes, noticeRes]) => {
+        if (controller.signal.aborted) return;
         const list = stuRes.data?.data?.items || stuRes.data?.items || [];
         setStudents(list);
         if (list.length > 0) setSelectedStudentId(list[0].id);
         setNotices(noticeRes?.data?.data?.items || noticeRes?.data?.items || []);
       })
-      .finally(() => setIsLoading(false));
+      .catch((err) => {
+        if (!isCancelledError(err) && !controller.signal.aborted) {
+          setStudents([]);
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setIsLoading(false);
+      });
+    return () => controller.abort();
   }, []);
 
   useEffect(() => {
     if (!selectedStudentId) return;
+    const controller = new AbortController();
     const stu = students.find((s) => s.id === selectedStudentId);
     Promise.all([
-      httpClient.get<any>(`/api/portal/children/${selectedStudentId}/overview`).catch(() => null),
-      httpClient.get<any>(`/api/portal/children/${selectedStudentId}/results`).catch(() => null),
+      httpClient.get<any>(`/api/portal/children/${selectedStudentId}/overview`, { signal: controller.signal }).catch(() => null),
+      httpClient.get<any>(`/api/portal/children/${selectedStudentId}/results`, { signal: controller.signal }).catch(() => null),
       stu?.classId && stu?.sectionId
-        ? httpClient.get<any>('/api/timetable/class', { params: { classId: stu.classId, sectionId: stu.sectionId } }).catch(() => null)
+        ? httpClient.get<any>('/api/timetable/class', { params: { classId: stu.classId, sectionId: stu.sectionId }, signal: controller.signal }).catch(() => null)
         : Promise.resolve(null),
     ]).then(([ovRes, resRes, ttRes]) => {
+      if (controller.signal.aborted) return;
       setOverview(ovRes?.data?.data || ovRes?.data || null);
       setResults(resRes?.data?.data?.items || resRes?.data?.items || []);
       setTimetable(ttRes?.data?.data?.entries || ttRes?.data?.entries || []);
     });
+    return () => controller.abort();
   }, [selectedStudentId, students]);
 
   const handleLogout = () => {
-    localStorage.removeItem('auth_token');
-    window.location.href = '/login';
+    authService.logout().catch(() => {}).finally(() => {
+      useAppStore.getState().clearSession();
+      window.location.href = '/login';
+    });
   };
 
   return (

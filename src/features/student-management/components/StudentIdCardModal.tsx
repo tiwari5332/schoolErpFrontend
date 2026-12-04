@@ -5,7 +5,6 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Student } from '../constant';
 import { Download, Loader2, ShieldCheck, User, Mail } from 'lucide-react';
 import { EduTrioLogoSimple } from '@/components/EduTrioLogo';
-import httpClient from '@/api/httpClient';
 import documentTemplateService, { DocumentTemplateDTO } from '@/api/services/documentTemplateService';
 import { toast } from '@/components/ui/Toast';
 
@@ -21,25 +20,34 @@ export function StudentIdCardModal({ student, isOpen, onClose }: StudentIdCardMo
   const [selectedTemplateId, setSelectedTemplateId] = useState<string>('');
   const [isDownloading, setIsDownloading] = useState(false);
   const [isSendingEmail, setIsSendingEmail] = useState(false);
-  const [recipientEmail, setRecipientEmail] = useState('');
+  const [customEmail, setCustomEmail] = useState<{ studentId: string; email: string } | null>(null);
+  const defaultStudentEmail = student?.email || (student as any)?.guardians?.[0]?.email || '';
+  const recipientEmail = customEmail && customEmail.studentId === (student?.id || '') ? customEmail.email : defaultStudentEmail;
+  const setRecipientEmail = (email: string) => setCustomEmail({ studentId: student?.id || '', email });
 
   useEffect(() => {
     if (!isOpen) return;
-    setRecipientEmail(student?.email || (student as any)?.guardians?.[0]?.email || '');
+    let cancelled = false;
     import('@/store').then(({ useSchoolStore }) => {
       useSchoolStore.getState().fetchSchoolProfileOnce().then((s) => {
-        if (s?.name) setSchoolName(s.name);
+        if (!cancelled && s?.name) setSchoolName(s.name);
       }).catch(() => {});
     });
 
     documentTemplateService
       .getTemplates('ID_CARD')
       .then((list) => {
+        if (cancelled) return;
         setTemplates(list);
         const def = list.find((t) => t.isDefault) || list[0];
         if (def) setSelectedTemplateId(def.id);
       })
-      .catch(() => setTemplates([]));
+      .catch(() => {
+        if (!cancelled) setTemplates([]);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [isOpen, student]);
 
   if (!student || !isOpen) return null;

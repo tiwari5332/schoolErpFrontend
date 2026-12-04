@@ -41,7 +41,7 @@ export function LoginTwoFactorStep({
   const [recoveryCode, setRecoveryCode] = useState('');
   const [lostPassword, setLostPassword] = useState('');
   const [lostReason, setLostReason] = useState('');
-  const [isLoading, setIsLoading] = useState(false);
+  const [isLoading, setIsLoading] = useState(challenge.mode === 'ENROLL_REQUIRED');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [recoverySubmittedMsg, setRecoverySubmittedMsg] = useState<string | null>(null);
 
@@ -53,12 +53,11 @@ export function LoginTwoFactorStep({
   useEffect(() => {
     if (challenge.mode !== 'ENROLL_REQUIRED') return;
     let mounted = true;
-    setIsLoading(true);
-    setErrorMsg(null);
     authService
       .startChallengeEnrollment(challenge.challengeToken)
       .then((res) => {
         if (mounted) {
+          setErrorMsg(null);
           setEnrollData({
             qrCodeDataUrl: res.qrCodeDataUrl,
             manualEntryKey: res.manualEntryKey,

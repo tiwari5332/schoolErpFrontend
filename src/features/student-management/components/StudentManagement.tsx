@@ -108,36 +108,31 @@ export function StudentManagement() {
 
   // Auto-roll modal state
   const [isAutoRollOpen, setIsAutoRollOpen] = useState(false);
-  const [rollClassId, setRollClassId] = useState<string>('');
+  const [rawRollClassId, setRollClassId] = useState<string>('');
   const [rollSectionId, setRollSectionId] = useState<string>('all');
   const [rollSortBy, setRollSortBy] = useState<'NAME' | 'ADMISSION_NO'>('NAME');
   const [rollPrefix, setRollPrefix] = useState<string>('');
 
   // Promotions tab states
   const currentSessionObj = liveSessions.find((s) => s.isCurrent) || liveSessions[0];
-  const [nextSession, setNextSession] = useState<string>('');
-  const [currentClass, setCurrentClass] = useState<string>('');
+  const [rawNextSession, setNextSession] = useState<string>('');
+  const [rawCurrentClass, setCurrentClass] = useState<string>('');
   const [currentSectionFilter, setCurrentSectionFilter] = useState<string>('all');
-  const [nextClass, setNextClass] = useState<string>('');
+  const [rawNextClass, setNextClass] = useState<string>('');
   const [promotionAction, setPromotionAction] = useState<'PROMOTE' | 'RETAIN' | 'GRADUATE'>('PROMOTE');
   const [allotSameSection, setAllotSameSection] = useState<boolean>(true);
   const [allotSameRoll, setAllotSameRoll] = useState<boolean>(true);
   const [carryForwardDues, setCarryForwardDues] = useState<boolean>(true);
 
-  useEffect(() => {
-    if (!nextSession && liveSessions.length > 0) {
-      const next = liveSessions.find((s) => !s.isCurrent) || liveSessions[0];
-      if (next) setNextSession(next.id);
-    }
-  }, [liveSessions, nextSession]);
+  const nextSession = useMemo(() => {
+    if (rawNextSession) return rawNextSession;
+    const next = liveSessions.find((s) => !s.isCurrent) || liveSessions[0];
+    return next?.id || '';
+  }, [rawNextSession, liveSessions]);
 
-  useEffect(() => {
-    if (!currentClass && liveClasses.length > 0) {
-      setCurrentClass(liveClasses[0].id);
-      setNextClass(liveClasses[1]?.id || liveClasses[0].id);
-      if (!rollClassId) setRollClassId(liveClasses[0].id);
-    }
-  }, [liveClasses, currentClass, rollClassId]);
+  const currentClass = rawCurrentClass || liveClasses[0]?.id || '';
+  const nextClass = rawNextClass || liveClasses[1]?.id || liveClasses[0]?.id || '';
+  const rollClassId = rawRollClassId || liveClasses[0]?.id || '';
 
   const allSectionNames = useMemo(() => {
     const set = new Set<string>(['A', 'B', 'C', 'D']);

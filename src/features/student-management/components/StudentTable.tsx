@@ -37,9 +37,8 @@ export function StudentTable({
   onBatchIdCards,
   onBulkStatusChange,
   onExportSelected,
-  onOpenAutoRoll,
 }: StudentTableProps) {
-  const safeStudents = Array.isArray(students) ? students : [];
+  const safeStudents = useMemo(() => (Array.isArray(students) ? students : []), [students]);
   const [currentPage, setCurrentPage] = useState(1);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [sortBy, setSortBy] = useState<'name' | 'studentId'>('name');

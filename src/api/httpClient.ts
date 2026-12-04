@@ -135,6 +135,8 @@ httpClient.interceptors.response.use(
         try {
           useAppStore.getState().clearSession();
           clearAuthSession();
+          inFlightGetMap.clear();
+          responseCacheMap.clear();
         } catch (e) {
           console.warn('[httpClient] Error clearing auth session on 401/403', e);
         }
@@ -167,8 +169,23 @@ httpClient.interceptors.response.use(
   }
 );
 
+const MAX_CACHE_ENTRIES = 100;
 const inFlightGetMap = new Map<string, Promise<AxiosResponse<any>>>();
 const responseCacheMap = new Map<string, { response: AxiosResponse<any>; expiresAt: number }>();
+
+function pruneHttpCache(): void {
+  const now = Date.now();
+  for (const [k, entry] of responseCacheMap.entries()) {
+    if (entry.expiresAt <= now) {
+      responseCacheMap.delete(k);
+    }
+  }
+  while (responseCacheMap.size >= MAX_CACHE_ENTRIES) {
+    const oldestKey = responseCacheMap.keys().next().value;
+    if (!oldestKey) break;
+    responseCacheMap.delete(oldestKey);
+  }
+}
 
 function buildGetCacheKey(url: string, params?: any): string {
   const s = useAppStore.getState();
@@ -233,6 +250,7 @@ export async function cachedGet<T = any>(
   }
   const res = await dedupedGet<T>(url, { params });
   if (ttlMs > 0) {
+    pruneHttpCache();
     responseCacheMap.set(key, { response: res, expiresAt: Date.now() + ttlMs });
   }
   return res;

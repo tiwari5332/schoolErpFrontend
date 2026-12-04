@@ -19,21 +19,29 @@ interface StudentDocumentsTabProps {
 }
 
 export function StudentDocumentsTab({ studentId }: StudentDocumentsTabProps) {
+  const [loadedStudentId, setLoadedStudentId] = useState('');
   const [documents, setDocuments] = useState<DocItem[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const isLoading = Boolean(studentId && loadedStudentId !== studentId);
   const [isUploading, setIsUploading] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (!studentId) return;
-    setIsLoading(true);
+    let cancelled = false;
     studentService
       .getStudentById(studentId)
       .then((res) => {
-        setDocuments(Array.isArray(res?.documents) ? res.documents : []);
+        if (!cancelled) setDocuments(Array.isArray(res?.documents) ? res.documents : []);
       })
-      .catch(() => setDocuments([]))
-      .finally(() => setIsLoading(false));
+      .catch(() => {
+        if (!cancelled) setDocuments([]);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadedStudentId(studentId);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [studentId]);
 
   const handleFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {

@@ -5,7 +5,6 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { FeeRecord } from '../Constants';
 import { Download, Loader2, Mail } from 'lucide-react';
 import { EduTrioLogoSimple } from "@/components/EduTrioLogo";
-import httpClient from '@/api/httpClient';
 import feeService, { StudentLedgerDTO } from '@/api/services/feeService';
 import documentTemplateService, { DocumentTemplateDTO } from '@/api/services/documentTemplateService';
 import { toast } from '@/components/ui/Toast';
@@ -35,14 +34,20 @@ export function FeeReceiptModal({ record, isOpen, onClose }: FeeReceiptModalProp
   const [selectedTemplateId, setSelectedTemplateId] = useState<string>('');
   const [isDownloading, setIsDownloading] = useState(false);
   const [isSendingEmail, setIsSendingEmail] = useState(false);
-  const [recipientEmail, setRecipientEmail] = useState('');
+  const [customRecipient, setCustomRecipient] = useState<{ studentId: string; email: string } | null>(null);
+  const defaultLedgerEmail = (ledger as any)?.student?.guardians?.[0]?.email || (ledger as any)?.student?.email || '';
+  const recipientEmail =
+    customRecipient && customRecipient.studentId === (record?.studentId || '')
+      ? customRecipient.email
+      : defaultLedgerEmail;
+  const setRecipientEmail = (email: string) => setCustomRecipient({ studentId: record?.studentId || '', email });
 
   useEffect(() => {
     if (!isOpen || !record) return;
-    setRecipientEmail('');
+    let cancelled = false;
     import('@/store').then(({ useSchoolStore }) => {
       useSchoolStore.getState().fetchSchoolProfileOnce().then((s) => {
-        if (s) {
+        if (!cancelled && s) {
           const addr = s.address
             ? [s.address.line1, s.address.city, s.address.state, s.address.pincode].filter(Boolean).join(', ')
             : '';
@@ -59,20 +64,26 @@ export function FeeReceiptModal({ record, isOpen, onClose }: FeeReceiptModalProp
     feeService
       .getStudentLedger(record.studentId)
       .then((data) => {
-        setLedger(data);
-        const gEmail = (data as any)?.student?.guardians?.[0]?.email || (data as any)?.student?.email || '';
-        if (gEmail) setRecipientEmail(gEmail);
+        if (!cancelled) setLedger(data);
       })
-      .catch(() => setLedger(null));
+      .catch(() => {
+        if (!cancelled) setLedger(null);
+      });
 
     documentTemplateService
       .getTemplates('FEE_RECEIPT')
       .then((list) => {
+        if (cancelled) return;
         setTemplates(list);
         const def = list.find((t) => t.isDefault) || list[0];
         if (def) setSelectedTemplateId(def.id);
       })
-      .catch(() => setTemplates([]));
+      .catch(() => {
+        if (!cancelled) setTemplates([]);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [isOpen, record]);
 
   if (!record) return null;

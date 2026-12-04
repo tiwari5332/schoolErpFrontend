@@ -108,7 +108,21 @@ export function SalaryStructureTable({ teachers }: SalaryStructureTableProps) {
   };
 
   useEffect(() => {
-    loadTemplates();
+    let cancelled = false;
+    teacherService
+      .getSalaryTemplates()
+      .then((list) => {
+        if (!cancelled) setTemplates(Array.isArray(list) ? list : []);
+      })
+      .catch(() => {
+        if (!cancelled) setTemplates([]);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingTemplates(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const enrichedStaff = useMemo(() => {

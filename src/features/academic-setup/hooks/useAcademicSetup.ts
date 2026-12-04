@@ -106,58 +106,144 @@ export function useAcademicSetup() {
   }, [liveSessions]);
 
   // Configuring For (local setup year) vs Global Active Operating Year
-  const [configuringYearId, setConfiguringYearId] = useState<string>('');
+  const [selectedConfiguringYearId, setConfiguringYearId] = useState<string>('');
+  const configuringYearId = useMemo(() => {
+    if (selectedConfiguringYearId) return selectedConfiguringYearId;
+    const active = academicYears.find(y => y.isCurrent) || academicYears[0];
+    return active?.id || '';
+  }, [selectedConfiguringYearId, academicYears]);
 
-  useEffect(() => {
-    if (!configuringYearId && academicYears.length > 0) {
-      const active = academicYears.find(y => y.isCurrent) || academicYears[0];
-      if (active) setConfiguringYearId(active.id);
-    }
-  }, [academicYears, configuringYearId]);
-
-  const [departments, setDepartments] = useState<Department[]>([]);
-  const [classes, setClasses] = useState<ClassGroup[]>([]);
+  const [departmentsOverride, setDepartmentsOverride] = useState<Department[] | null>(null);
+  const [classesOverride, setClassesOverride] = useState<ClassGroup[] | null>(null);
   const [students, setStudents] = useState<SetupStudent[]>([]);
   const [setupTeachers, setSetupTeachers] = useState<SetupTeacher[]>([]);
   const [isLoading, setIsLoading] = useState(true);
 
-  const [subjects, setSubjects] = useState<SetupSubject[]>([]);
-  const [classSubjects, setClassSubjects] = useState<Record<string, string[]>>({});
-  const [subjectMappings, setSubjectMappings] = useState<Record<string, Record<string, string>>>({});
-  const [gradeScales, setGradeScales] = useState<GradeScale[]>([]);
-  const [workingDaysConfig, setWorkingDaysConfig] = useState<WorkingDaysConfig>(EMPTY_WORKING_DAYS);
-  const [classrooms, setClassrooms] = useState<Classroom[]>([]);
-  const [houses, setHouses] = useState<SchoolHouse[]>([]);
+  const [subjectsOverride, setSubjectsOverride] = useState<SetupSubject[] | null>(null);
+  const [classSubjectsOverride, setClassSubjectsOverride] = useState<Record<string, string[]> | null>(null);
+  const [subjectMappingsOverride, setSubjectMappingsOverride] = useState<Record<string, Record<string, string>> | null>(null);
+  const [gradeScalesOverride, setGradeScalesOverride] = useState<GradeScale[] | null>(null);
+  const [workingDaysOverride, setWorkingDaysOverride] = useState<WorkingDaysConfig | null>(null);
+  const [classroomsOverride, setClassroomsOverride] = useState<Classroom[] | null>(null);
+  const [housesOverride, setHousesOverride] = useState<SchoolHouse[] | null>(null);
 
-  useEffect(() => {
-    if (Array.isArray(queryGradeScales)) {
-      setGradeScales(queryGradeScales);
-    }
-  }, [queryGradeScales]);
+  const departments = useMemo(
+    () => departmentsOverride ?? (Array.isArray(queryDepartments) ? queryDepartments : []),
+    [departmentsOverride, queryDepartments],
+  );
+  const setDepartments = (updater: Department[] | ((prev: Department[]) => Department[])) => {
+    setDepartmentsOverride((prev) => {
+      const base = prev ?? (Array.isArray(queryDepartments) ? queryDepartments : []);
+      return typeof updater === 'function' ? updater(base) : updater;
+    });
+  };
 
-  useEffect(() => {
-    if (queryPeriodsConfig) {
-      setWorkingDaysConfig(queryPeriodsConfig);
-    }
-  }, [queryPeriodsConfig]);
+  const baseEnrichedClasses = useMemo(() => {
+    if (!Array.isArray(queryClasses) || queryClasses.length === 0) return [];
+    return queryClasses.map((c) => ({
+      ...c,
+      sections: (c.sections || []).map((sec) => {
+        const matchedIds = students.filter((s: any) => s.sectionId === sec.id).map((s) => s.id);
+        return { ...sec, studentIds: matchedIds.length > 0 ? matchedIds : (sec.studentIds || []) };
+      }),
+    }));
+  }, [queryClasses, students]);
 
-  useEffect(() => {
-    if (querySubjectMappings && Object.keys(querySubjectMappings).length > 0) {
-      setSubjectMappings(querySubjectMappings);
-    }
-  }, [querySubjectMappings]);
+  const classes = useMemo(
+    () => classesOverride ?? baseEnrichedClasses,
+    [classesOverride, baseEnrichedClasses],
+  );
+  const setClasses = (updater: ClassGroup[] | ((prev: ClassGroup[]) => ClassGroup[])) => {
+    setClassesOverride((prev) => {
+      const base = prev ?? baseEnrichedClasses;
+      return typeof updater === 'function' ? updater(base) : updater;
+    });
+  };
 
-  useEffect(() => {
-    if (Array.isArray(queryRooms)) {
-      setClassrooms(queryRooms);
-    }
-  }, [queryRooms]);
+  const subjects = useMemo(
+    () => subjectsOverride ?? (querySubjects as SetupSubject[]),
+    [subjectsOverride, querySubjects],
+  );
+  const setSubjects = (updater: SetupSubject[] | ((prev: SetupSubject[]) => SetupSubject[])) => {
+    setSubjectsOverride((prev) => {
+      const base = prev ?? (querySubjects as SetupSubject[]);
+      return typeof updater === 'function' ? updater(base) : updater;
+    });
+  };
 
-  useEffect(() => {
-    if (Array.isArray(queryHouses)) {
-      setHouses(queryHouses);
-    }
-  }, [queryHouses]);
+  const baseClassSubjects = useMemo(() => {
+    const derivedMap: Record<string, string[]> = {};
+    (queryClasses || []).forEach((c) => {
+      derivedMap[c.id] = Array.isArray(c.subjectIds) ? c.subjectIds : [];
+    });
+    return derivedMap;
+  }, [queryClasses]);
+
+  const classSubjects = classSubjectsOverride ?? baseClassSubjects;
+  const setClassSubjects = (
+    updater: Record<string, string[]> | ((prev: Record<string, string[]>) => Record<string, string[]>),
+  ) => {
+    setClassSubjectsOverride((prev) => {
+      const base = prev ?? baseClassSubjects;
+      return typeof updater === 'function' ? updater(base) : updater;
+    });
+  };
+
+  const subjectMappings = useMemo(
+    () => subjectMappingsOverride ?? (querySubjectMappings || {}),
+    [subjectMappingsOverride, querySubjectMappings],
+  );
+  const setSubjectMappings = (
+    updater:
+      | Record<string, Record<string, string>>
+      | ((prev: Record<string, Record<string, string>>) => Record<string, Record<string, string>>),
+  ) => {
+    setSubjectMappingsOverride((prev) => {
+      const base = prev ?? (querySubjectMappings || {});
+      return typeof updater === 'function' ? updater(base) : updater;
+    });
+  };
+
+  const gradeScales = useMemo(
+    () => gradeScalesOverride ?? (Array.isArray(queryGradeScales) ? queryGradeScales : []),
+    [gradeScalesOverride, queryGradeScales],
+  );
+  const setGradeScales = (updater: GradeScale[] | ((prev: GradeScale[]) => GradeScale[])) => {
+    setGradeScalesOverride((prev) => {
+      const base = prev ?? (Array.isArray(queryGradeScales) ? queryGradeScales : []);
+      return typeof updater === 'function' ? updater(base) : updater;
+    });
+  };
+
+  const workingDaysConfig = workingDaysOverride ?? queryPeriodsConfig ?? EMPTY_WORKING_DAYS;
+  const setWorkingDaysConfig = (updater: WorkingDaysConfig | ((prev: WorkingDaysConfig) => WorkingDaysConfig)) => {
+    setWorkingDaysOverride((prev) => {
+      const base = prev ?? queryPeriodsConfig ?? EMPTY_WORKING_DAYS;
+      return typeof updater === 'function' ? updater(base) : updater;
+    });
+  };
+
+  const classrooms = useMemo(
+    () => classroomsOverride ?? (Array.isArray(queryRooms) ? queryRooms : []),
+    [classroomsOverride, queryRooms],
+  );
+  const setClassrooms = (updater: Classroom[] | ((prev: Classroom[]) => Classroom[])) => {
+    setClassroomsOverride((prev) => {
+      const base = prev ?? (Array.isArray(queryRooms) ? queryRooms : []);
+      return typeof updater === 'function' ? updater(base) : updater;
+    });
+  };
+
+  const houses = useMemo(
+    () => housesOverride ?? (Array.isArray(queryHouses) ? queryHouses : []),
+    [housesOverride, queryHouses],
+  );
+  const setHouses = (updater: SchoolHouse[] | ((prev: SchoolHouse[]) => SchoolHouse[])) => {
+    setHousesOverride((prev) => {
+      const base = prev ?? (Array.isArray(queryHouses) ? queryHouses : []);
+      return typeof updater === 'function' ? updater(base) : updater;
+    });
+  };
 
   // Modals & Drawers
   const [isDeptModalOpen, setIsDeptModalOpen] = useState(false);
@@ -176,63 +262,29 @@ export function useAcademicSetup() {
 
   const [isPromotionWizardOpen, setIsPromotionWizardOpen] = useState(false);
 
+  // Load students & teachers scoped to configuringYearId when configuringYearId changes
   useEffect(() => {
-    if (Array.isArray(queryDepartments) && queryDepartments.length > 0) {
-      setDepartments(queryDepartments);
-    }
-  }, [queryDepartments]);
-
-  useEffect(() => {
-    if (Array.isArray(queryClasses) && queryClasses.length > 0) {
-      setClasses(queryClasses);
-    }
-  }, [queryClasses]);
-
-  useEffect(() => {
-    if (querySubjects.length > 0) setSubjects(querySubjects as SetupSubject[]);
-  }, [querySubjects]);
-
-  // Load data scoped to configuringYearId when configuringYearId changes
-  useEffect(() => {
+    let cancelled = false;
     const fetchAcademicData = async () => {
       try {
-        setIsLoading(true);
         const [fetchedStudents, fetchedTeachers] = await Promise.all([
           AcademicApi.getStudents(),
           AcademicApi.getTeachers()
         ]);
+        if (cancelled) return;
         setStudents(fetchedStudents);
         setSetupTeachers(fetchedTeachers);
-
-        if (queryClasses.length > 0) {
-          const enrichedClasses = queryClasses.map((c) => ({
-            ...c,
-            sections: (c.sections || []).map((sec) => {
-              const matchedIds = fetchedStudents
-                .filter((s: any) => s.sectionId === sec.id)
-                .map((s) => s.id);
-              return {
-                ...sec,
-                studentIds: matchedIds.length > 0 ? matchedIds : (sec.studentIds || []),
-              };
-            }),
-          }));
-          setClasses(enrichedClasses);
-          const derivedMap: Record<string, string[]> = {};
-          queryClasses.forEach((c) => {
-            derivedMap[c.id] = Array.isArray(c.subjectIds) ? c.subjectIds : [];
-          });
-          setClassSubjects(derivedMap);
-        }
-        if (querySubjects.length > 0) setSubjects(querySubjects as SetupSubject[]);
       } catch (error) {
         console.error("Failed to fetch academic setup data", error);
       } finally {
-        setIsLoading(false);
+        if (!cancelled) setIsLoading(false);
       }
     };
     fetchAcademicData();
-  }, [configuringYearId, queryClasses, querySubjects]);
+    return () => {
+      cancelled = true;
+    };
+  }, [configuringYearId]);
 
   // Clone Structure From Previous Year via backend rollover
   const handleCloneStructureFromPreviousYear = async (sourceYearId: string) => {
@@ -314,7 +366,6 @@ export function useAcademicSetup() {
   const handleSaveGrade = async (gradeData: Partial<ClassGroup>) => {
     try {
       const sanitizedSeq = Math.max(1, Number(gradeData.sequenceOrder) || 1);
-      const targetDeptId = gradeData.departmentId || (departments.length > 0 ? departments[0].id : null);
 
       const payload: Partial<ClassGroup> = {
         ...gradeData,

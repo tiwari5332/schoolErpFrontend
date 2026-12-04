@@ -118,7 +118,10 @@ export function FeeView() {
   const [assignCategoryId, setAssignCategoryId] = useState('');
   const [assignAmount, setAssignAmount] = useState('');
   const [assignPeriod, setAssignPeriod] = useState(new Date().toISOString().slice(0, 7));
-  const [assignDueDate, setAssignDueDate] = useState(new Date().toISOString().split('T')[0]);
+  const assignDueDate =
+    /^\d{4}-\d{2}$/.test(assignPeriod)
+      ? `${assignPeriod}-${String(schoolFeeDueDay).padStart(2, '0')}`
+      : new Date().toISOString().split('T')[0];
 
   // Ledger Modal state
   const [isLedgerOpen, setIsLedgerOpen] = useState(false);
@@ -139,26 +142,40 @@ export function FeeView() {
       .getCategories()
       .then((cats) => {
         setCategories(cats);
-        if (cats.length > 0 && !assignCategoryId) setAssignCategoryId(cats[0].id);
+        setAssignCategoryId((prev) => (cats.length > 0 && !prev ? cats[0].id : prev));
       })
       .catch(() => {});
     feeService.getStructures().then(setStructures).catch(() => {});
   };
 
   useEffect(() => {
-    loadCategoriesAndStructures();
-    feeService.getSchoolFeeSchedule().then(({ feeDueDay, scheduleLabel }) => {
-      setSchoolFeeDueDay(feeDueDay);
-      setSchoolFeeDueSchedule(scheduleLabel);
-      setAssignDueDate(`${assignPeriod}-${String(feeDueDay).padStart(2, '0')}`);
-    }).catch(() => {});
+    let cancelled = false;
+    feeService
+      .getCategories()
+      .then((cats) => {
+        if (cancelled) return;
+        setCategories(cats);
+        setAssignCategoryId((prev) => (cats.length > 0 && !prev ? cats[0].id : prev));
+      })
+      .catch(() => {});
+    feeService
+      .getStructures()
+      .then((list) => {
+        if (!cancelled) setStructures(list);
+      })
+      .catch(() => {});
+    feeService
+      .getSchoolFeeSchedule()
+      .then(({ feeDueDay, scheduleLabel }) => {
+        if (cancelled) return;
+        setSchoolFeeDueDay(feeDueDay);
+        setSchoolFeeDueSchedule(scheduleLabel);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
   }, []);
-
-  useEffect(() => {
-    if (/^\d{4}-\d{2}$/.test(assignPeriod)) {
-      setAssignDueDate(`${assignPeriod}-${String(schoolFeeDueDay).padStart(2, '0')}`);
-    }
-  }, [assignPeriod, schoolFeeDueDay]);
 
   const handleOpenLedger = async (record: FeeRecord) => {
     setIsLedgerOpen(true);

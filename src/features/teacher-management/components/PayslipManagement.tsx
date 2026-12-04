@@ -17,7 +17,6 @@ import {
 } from "@/components/ui/pagination";
 import { Teacher } from '../constants';
 import teacherService, { getStaffCompensation, PayrollConfigDTO, PayrollRunDTO } from '@/api/services/teacherService';
-import httpClient from '@/api/httpClient';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { toast } from '@/components/ui/Toast';
@@ -38,26 +37,29 @@ export function PayslipManagement({ teachers }: PayslipManagementProps) {
     lastAutoRun: { month: string; triggerDate: string; generatedCount: number; ranAt: string } | null;
   } | null>(null);
   const [schoolName, setSchoolName] = useState('School Administration');
-  const [loading, setLoading] = useState(false);
+  const [loadedMonth, setLoadedMonth] = useState('');
+  const loading = Boolean(selectedMonth && loadedMonth !== selectedMonth);
   const [running, setRunning] = useState(false);
   const [payingId, setPayingId] = useState<string | null>(null);
   const [selectedPayslip, setSelectedPayslip] = useState<{ teacher: Teacher; payslip: PayrollRunDTO } | null>(null);
   const [isViewingPayslip, setIsViewingPayslip] = useState(false);
 
-  const loadPayslips = async (month: string) => {
-    try {
-      setLoading(true);
-      const list = await teacherService.getPayrollRuns({ month });
-      setPayslips(Array.isArray(list) ? list : []);
-    } catch {
-      setPayslips([]);
-    } finally {
-      setLoading(false);
-    }
-  };
-
   useEffect(() => {
-    loadPayslips(selectedMonth);
+    let cancelled = false;
+    teacherService
+      .getPayrollRuns({ month: selectedMonth })
+      .then((list) => {
+        if (!cancelled) setPayslips(Array.isArray(list) ? list : []);
+      })
+      .catch(() => {
+        if (!cancelled) setPayslips([]);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadedMonth(selectedMonth);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [selectedMonth]);
 
   useEffect(() => {

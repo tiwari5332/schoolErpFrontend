@@ -9,7 +9,6 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
 import { UserPlus, Plus, CheckCircle2, ArrowRight, Phone, GraduationCap, Loader2, Users } from 'lucide-react';
 import httpClient from '@/api/httpClient';
-import { queryKeys } from '@/api/queryKeys';
 import { toast } from '@/components/ui/Toast';
 
 const STAGES = [

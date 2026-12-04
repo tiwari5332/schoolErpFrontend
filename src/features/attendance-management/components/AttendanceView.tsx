@@ -112,38 +112,25 @@ export function AttendanceView() {
   const [attendanceTarget, setAttendanceTarget] = useState<'students' | 'staff'>('students');
   const [activeTab, setActiveTab] = useState<'dashboard' | 'attendance' | 'late'>('dashboard');
   const [selectedDate, setSelectedDate] = useState(() => new Date().toISOString().split('T')[0]);
-  const [selectedClassId, setSelectedClassId] = useState<string>('');
-  const [selectedSectionId, setSelectedSectionId] = useState<string>('');
+  const [rawSelectedClassId, setSelectedClassId] = useState<string>('');
+  const [rawSelectedSectionId, setSelectedSectionId] = useState<string>('');
   const [selectedDepartment, setSelectedDepartment] = useState<string>('all');
   const [searchTerm, setSearchTerm] = useState('');
 
   const { classes } = useClassesQuery();
 
-  useEffect(() => {
-    if (!selectedClassId && classes.length > 0) {
-      const first = classes[0];
-      setSelectedClassId(first.id);
-      if (first.sections && first.sections.length > 0) {
-        setSelectedSectionId(first.sections[0].id);
-      }
-    }
-  }, [classes, selectedClassId]);
+  const selectedClassId = rawSelectedClassId || classes[0]?.id || '';
 
   const activeClassObj = useMemo(
     () => classes.find((c) => c.id === selectedClassId),
     [classes, selectedClassId]
   );
 
-  useEffect(() => {
-    if (activeClassObj?.sections?.length) {
-      const stillValid = activeClassObj.sections.some((s) => s.id === selectedSectionId);
-      if (!stillValid) {
-        setSelectedSectionId(activeClassObj.sections[0].id);
-      }
-    } else {
-      setSelectedSectionId('');
-    }
-  }, [activeClassObj, selectedSectionId]);
+  const selectedSectionId = useMemo(() => {
+    const secs = activeClassObj?.sections || [];
+    if (secs.length === 0) return '';
+    return secs.some((s) => s.id === rawSelectedSectionId) ? rawSelectedSectionId : secs[0].id;
+  }, [activeClassObj, rawSelectedSectionId]);
 
   const [studentRecords, setStudentRecords] = useState<StudentAttendanceRecord[]>([]);
   const [isStudentSheetMarked, setIsStudentSheetMarked] = useState(false);
@@ -152,13 +139,15 @@ export function AttendanceView() {
   const [isLoading, setIsLoading] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
 
-  const loadStudentAttendance = useCallback(async () => {
+  const loadStudentAttendance = useCallback(async (signal?: AbortSignal) => {
     if (!selectedClassId || !selectedSectionId || !selectedDate) return;
     try {
       setIsLoading(true);
       const res = await httpClient.get<any>('/api/attendance/students', {
         params: { classId: selectedClassId, sectionId: selectedSectionId, date: selectedDate },
+        signal,
       });
+      if (signal?.aborted) return;
       const data = res.data?.data || res.data;
       const marked = Boolean(data?.isMarked);
       setIsStudentSheetMarked(marked);
@@ -175,32 +164,36 @@ export function AttendanceView() {
         }))
       );
     } catch {
-      setStudentRecords([]);
+      if (!signal?.aborted) setStudentRecords([]);
     } finally {
-      setIsLoading(false);
+      if (!signal?.aborted) setIsLoading(false);
     }
   }, [selectedClassId, selectedSectionId, selectedDate]);
 
-  const loadSummary = useCallback(async () => {
+  const loadSummary = useCallback(async (signal?: AbortSignal) => {
     if (!selectedDate) return;
     try {
       const res = await httpClient.get<any>('/api/attendance/students/summary', {
         params: { date: selectedDate },
+        signal,
       });
+      if (signal?.aborted) return;
       const data = res.data?.data || res.data;
       setSummaryItems(Array.isArray(data?.items) ? data.items : []);
     } catch {
-      setSummaryItems([]);
+      if (!signal?.aborted) setSummaryItems([]);
     }
   }, [selectedDate]);
 
-  const loadStaffAttendance = useCallback(async () => {
+  const loadStaffAttendance = useCallback(async (signal?: AbortSignal) => {
     if (!selectedDate) return;
     try {
       setIsLoading(true);
       const res = await httpClient.get<any>('/api/attendance/staff', {
         params: { date: selectedDate },
+        signal,
       });
+      if (signal?.aborted) return;
       const data = res.data?.data || res.data;
       const rows = Array.isArray(data?.records) ? data.records : [];
       setStaffRecords(
@@ -217,17 +210,64 @@ export function AttendanceView() {
         }))
       );
     } catch {
-      setStaffRecords([]);
+      if (!signal?.aborted) setStaffRecords([]);
     } finally {
-      setIsLoading(false);
+      if (!signal?.aborted) setIsLoading(false);
     }
   }, [selectedDate]);
 
   useEffect(() => {
-    loadSummary();
-    loadStudentAttendance();
-    loadStaffAttendance();
-  }, [loadSummary, loadStudentAttendance, loadStaffAttendance]);
+    if (!selectedDate) return;
+    const controller = new AbortController();
+    Promise.all([
+      httpClient.get<any>('/api/attendance/students/summary', { params: { date: selectedDate }, signal: controller.signal }).catch(() => null),
+      selectedClassId && selectedSectionId
+        ? httpClient.get<any>('/api/attendance/students', { params: { classId: selectedClassId, sectionId: selectedSectionId, date: selectedDate }, signal: controller.signal }).catch(() => null)
+        : Promise.resolve(null),
+      httpClient.get<any>('/api/attendance/staff', { params: { date: selectedDate }, signal: controller.signal }).catch(() => null),
+    ]).then(([sumRes, stuRes, stfRes]) => {
+      if (controller.signal.aborted) return;
+      if (sumRes) {
+        const sData = sumRes.data?.data || sumRes.data;
+        setSummaryItems(Array.isArray(sData?.items) ? sData.items : []);
+      }
+      if (stuRes) {
+        const data = stuRes.data?.data || stuRes.data;
+        const marked = Boolean(data?.isMarked);
+        setIsStudentSheetMarked(marked);
+        const rows = Array.isArray(data?.records) ? data.records : [];
+        setStudentRecords(
+          rows.map((r: any) => ({
+            id: r.studentId,
+            studentId: r.studentId,
+            name: r.name || 'Student',
+            rollNo: r.rollNo || '',
+            status: marked ? apiStudentStatusToUi(r.status, true) : 'Not Marked',
+            remark: r.remark,
+            markedAt: r.markedAt,
+          }))
+        );
+      }
+      if (stfRes) {
+        const data = stfRes.data?.data || stfRes.data;
+        const rows = Array.isArray(data?.records) ? data.records : [];
+        setStaffRecords(
+          rows.map((r: any) => ({
+            id: r.staffId,
+            staffId: r.staffId,
+            name: r.name || 'Staff',
+            department: r.department || 'Academic',
+            designation: r.designation || 'Faculty',
+            empCode: r.employeeCode || r.staffId,
+            status: r.status ? apiStaffStatusToUi(r.status) : 'Not Marked',
+            checkIn: r.checkIn || null,
+            checkOut: r.checkOut || null,
+          }))
+        );
+      }
+    });
+    return () => controller.abort();
+  }, [selectedClassId, selectedSectionId, selectedDate]);
 
   const handleStudentStatusChange = (id: string, newStatus: UiAttStatus) => {
     setStudentRecords((prev) =>

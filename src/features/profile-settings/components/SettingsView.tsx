@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Card, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -58,7 +58,7 @@ interface RechargePackage {
   isCustom?: boolean;
 }
 
-interface RechargeRecord {
+interface _RechargeRecord {
   id: string;
   type: 'sms' | 'whatsapp' | 'email' | 'plan';
   packageName: string;
@@ -147,6 +147,19 @@ export function SettingsView() {
     brandColor: '#4F46E5',
   });
   const [isSavedToast, setIsSavedToast] = useState(false);
+  const savedToastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (savedToastTimerRef.current) clearTimeout(savedToastTimerRef.current);
+    };
+  }, []);
+
+  const triggerSavedToast = () => {
+    setIsSavedToast(true);
+    if (savedToastTimerRef.current) clearTimeout(savedToastTimerRef.current);
+    savedToastTimerRef.current = setTimeout(() => setIsSavedToast(false), 2000);
+  };
 
   // School preferences form
   const [preferences, setPreferences] = useState({
@@ -279,9 +292,8 @@ export function SettingsView() {
       };
       await httpClient.put('/api/settings/school', profilePayload);
       useSchoolStore.getState().updateSchoolProfileStore(profilePayload);
-      setIsSavedToast(true);
+      triggerSavedToast();
       toast.success('School profile saved to database.');
-      setTimeout(() => setIsSavedToast(false), 2000);
     } catch (err: any) {
       toast.error(err?.message || 'Failed to save school profile.');
     }
@@ -302,9 +314,8 @@ export function SettingsView() {
       };
       await httpClient.put('/api/settings/preferences', prefPayload);
       useSchoolStore.getState().updateSchoolPreferencesStore(prefPayload);
-      setIsSavedToast(true);
+      triggerSavedToast();
       toast.success('School preferences saved to database.');
-      setTimeout(() => setIsSavedToast(false), 2000);
     } catch (err: any) {
       toast.error(err?.message || 'Failed to save preferences.');
     }
@@ -1169,8 +1180,7 @@ export function SettingsView() {
                   <Button
                     onClick={() => {
                       setSubscription((prev) => ({ ...prev, smsBalance: prev.smsBalance + pkg.quantity }));
-                      setIsSavedToast(true);
-                      setTimeout(() => setIsSavedToast(false), 2000);
+                      triggerSavedToast();
                     }}
                     className="bg-indigo-600 hover:bg-indigo-700 text-white text-xs h-8 px-3 rounded-lg"
                   >

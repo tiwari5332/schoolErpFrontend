@@ -3,9 +3,11 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { BookOpen, CheckCircle, GraduationCap, User, Calendar, Award, Mail, Phone, MapPin, CreditCard } from "lucide-react";
+import { BookOpen, CheckCircle, GraduationCap, User, Calendar, Award, Mail, Phone, MapPin, CreditCard, KeyRound } from "lucide-react";
 import { Teacher } from '../../constants';
 import { StaffIdCardModal } from '../StaffIdCardModal';
+import { StaffResetPasswordModal } from '../StaffResetPasswordModal';
+import { useAppStore } from '@/store';
 
 interface TeacherDetailHeaderProps {
   teacher: Teacher;
@@ -14,6 +16,12 @@ interface TeacherDetailHeaderProps {
 
 export function TeacherDetailHeader({ teacher, onClose }: TeacherDetailHeaderProps) {
   const [showIdCard, setShowIdCard] = useState(false);
+  const [showResetPassword, setShowResetPassword] = useState(false);
+  const currentUser = useAppStore((s) => s.user);
+  const roleKey = String(currentUser?.roleKey || currentUser?.role || '').toUpperCase();
+  const isSchoolAdmin =
+    Boolean(currentUser?.isPlatformOwner) ||
+    ['PLATFORM_OWNER', 'SUPER_ADMIN', 'ADMIN', 'SCHOOL_ADMIN'].includes(roleKey);
   const teacherName = teacher?.name || (teacher as any)?.fullName || 'Teacher';
   const initials = teacherName
     .split(' ')
@@ -90,6 +98,16 @@ export function TeacherDetailHeader({ teacher, onClose }: TeacherDetailHeaderPro
             </div>
           </div>
           <div className="flex items-center gap-2 self-start">
+            {isSchoolAdmin && (
+              <Button
+                variant="outline"
+                onClick={() => setShowResetPassword(true)}
+                className="gap-1.5 border-amber-200 text-amber-700 hover:bg-amber-50"
+              >
+                <KeyRound className="h-4 w-4" />
+                Reset Password
+              </Button>
+            )}
             <Button
               variant="outline"
               onClick={() => setShowIdCard(true)}
@@ -136,6 +154,11 @@ export function TeacherDetailHeader({ teacher, onClose }: TeacherDetailHeaderPro
         </div>
       </CardContent>
       <StaffIdCardModal teacher={teacher} isOpen={showIdCard} onClose={() => setShowIdCard(false)} />
+      <StaffResetPasswordModal
+        open={showResetPassword}
+        onOpenChange={setShowResetPassword}
+        staff={teacher}
+      />
     </Card>
   );
 }

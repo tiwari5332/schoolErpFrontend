@@ -92,7 +92,9 @@ export const LocalStorageSync = {
     mockKeys.forEach((key) => {
       try {
         localStorage.removeItem(key);
-      } catch {}
+      } catch {
+        // Ignore storage access errors (private browsing / quota restrictions).
+      }
     });
   },
 
@@ -111,14 +113,18 @@ export const LocalStorageSync = {
     if (typeof window === "undefined") return;
     try {
       localStorage.setItem(key, JSON.stringify(value));
-    } catch {}
+    } catch {
+      // Ignore storage write errors.
+    }
   },
 
   remove: (key: string): void => {
     if (typeof window === "undefined") return;
     try {
       localStorage.removeItem(key);
-    } catch {}
+    } catch {
+      // Ignore storage removal errors.
+    }
   }
 };
 

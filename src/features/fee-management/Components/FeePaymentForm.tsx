@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -15,8 +15,22 @@ interface FeePaymentFormProps {
 }
 
 export function FeePaymentForm({ record, isOpen, onClose, onSave }: FeePaymentFormProps) {
-  const [paymentAmount, setPaymentAmount] = useState<string>('');
-  const [isAmountManuallyEdited, setIsAmountManuallyEdited] = useState(false);
+  return (
+    <Dialog open={isOpen} onOpenChange={(open) => { if (!open) onClose(); }}>
+      {isOpen && (
+        <FeePaymentFormContent
+          key={record?.id || 'empty'}
+          record={record}
+          onClose={onClose}
+          onSave={onSave}
+        />
+      )}
+    </Dialog>
+  );
+}
+
+function FeePaymentFormContent({ record, onClose, onSave }: Omit<FeePaymentFormProps, 'isOpen'>) {
+  const [manualPaymentAmount, setManualPaymentAmount] = useState<string | null>(null);
   const [paymentMethod, setPaymentMethod] = useState<string>('Cash');
   const [remarks, setRemarks] = useState<string>('');
   const [discountType, setDiscountType] = useState<'FIXED' | 'PERCENT'>('FIXED');
@@ -35,25 +49,7 @@ export function FeePaymentForm({ record, isOpen, onClose, onSave }: FeePaymentFo
       : Math.min(maxDiscountable, rawDiscountVal);
 
   const effectiveDues = Math.max(0, maxDiscountable - discountRupees);
-
-  useEffect(() => {
-    if (isOpen && record) {
-      setDiscountType('FIXED');
-      setApplyDiscount('0');
-      setDiscountReason('');
-      setApplyLateFee('0');
-      setPaymentAmount(record.balance > 0 ? String(record.balance) : '0');
-      setIsAmountManuallyEdited(false);
-      setPaymentMethod('Cash');
-      setRemarks('');
-    }
-  }, [isOpen, record]);
-
-  useEffect(() => {
-    if (!isAmountManuallyEdited && isOpen && record) {
-      setPaymentAmount(String(effectiveDues));
-    }
-  }, [effectiveDues, isAmountManuallyEdited, isOpen, record]);
+  const paymentAmount = manualPaymentAmount ?? String(effectiveDues);
 
   const enteredPay = Math.max(0, Number(paymentAmount) || 0);
   const canSubmit = Boolean(
@@ -101,7 +97,6 @@ export function FeePaymentForm({ record, isOpen, onClose, onSave }: FeePaymentFo
   };
 
   return (
-    <Dialog open={isOpen} onOpenChange={onClose}>
       <DialogContent className="max-w-md bg-white rounded-2xl p-6 border border-slate-200/80 shadow-xl space-y-4">
         <DialogHeader className="pb-2 border-b border-slate-100">
           <DialogTitle className="text-base font-bold text-slate-900">
@@ -199,8 +194,7 @@ export function FeePaymentForm({ record, isOpen, onClose, onSave }: FeePaymentFo
                   <button
                     type="button"
                     onClick={() => {
-                      setIsAmountManuallyEdited(false);
-                      setPaymentAmount(String(effectiveDues));
+                      setManualPaymentAmount(null);
                     }}
                     className="text-[11px] font-semibold text-indigo-600 hover:text-indigo-700"
                   >
@@ -215,8 +209,7 @@ export function FeePaymentForm({ record, isOpen, onClose, onSave }: FeePaymentFo
                   className="h-9 text-xs rounded-xl border-slate-200 focus:border-indigo-500"
                   value={paymentAmount}
                   onChange={(e) => {
-                    setIsAmountManuallyEdited(true);
-                    setPaymentAmount(e.target.value);
+                    setManualPaymentAmount(e.target.value);
                   }}
                   max={effectiveDues}
                 />
@@ -265,6 +258,5 @@ export function FeePaymentForm({ record, isOpen, onClose, onSave }: FeePaymentFo
           </Button>
         </div>
       </DialogContent>
-    </Dialog>
   );
 }

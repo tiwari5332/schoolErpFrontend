@@ -15,6 +15,11 @@ interface SalaryComponentsEditorProps {
 const formatINR = (amount: number) =>
   new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(amount);
 
+let nextSalaryComponentSeq = 1;
+function createSalaryComponentId(): string {
+  return `cmp_${Date.now()}_${nextSalaryComponentSeq++}`;
+}
+
 export function SalaryComponentsEditor({ baseAmount, components, onChange }: SalaryComponentsEditorProps) {
   const totals = computeCompensationTotals(baseAmount, components);
   const earnings = totals.components.filter((c) => c.type === 'EARNING');
@@ -25,7 +30,7 @@ export function SalaryComponentsEditor({ baseAmount, components, onChange }: Sal
   };
 
   const addComponent = (type: 'EARNING' | 'DEDUCTION') => {
-    const id = `cmp_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const id = createSalaryComponentId();
     onChange([
       ...components,
       {

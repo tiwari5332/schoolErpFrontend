@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -20,45 +20,44 @@ interface AssignSessionModalProps {
   existingSessions: ScheduleSession[];
 }
 
-export function AssignSessionModal({ 
-  isOpen, onClose, onSave, dayOfWeek, timeSlot, classId, teachers, subjects, classes, existingSessions 
-}: AssignSessionModalProps) {
+export function AssignSessionModal(props: AssignSessionModalProps) {
+  return (
+    <Dialog open={props.isOpen} onOpenChange={(open) => { if (!open) props.onClose(); }}>
+      {props.isOpen && (
+        <AssignSessionModalContent
+          onClose={props.onClose}
+          onSave={props.onSave}
+          dayOfWeek={props.dayOfWeek}
+          timeSlot={props.timeSlot}
+          classId={props.classId}
+          teachers={props.teachers}
+          subjects={props.subjects}
+          classes={props.classes}
+          existingSessions={props.existingSessions}
+        />
+      )}
+    </Dialog>
+  );
+}
+
+function AssignSessionModalContent({
+  onClose, onSave, dayOfWeek, timeSlot, classId, teachers, subjects, classes, existingSessions
+}: Omit<AssignSessionModalProps, 'isOpen'>) {
   const [selectedSubjectId, setSelectedSubjectId] = useState<string>('');
   const [selectedTeacherId, setSelectedTeacherId] = useState<string>('');
   const [room, setRoom] = useState<string>('');
-  
-  // Validation State
-  const [clashError, setClashError] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (isOpen) {
-      setSelectedSubjectId('');
-      setSelectedTeacherId('');
-      setRoom('');
-      setClashError(null);
-    }
-  }, [isOpen]);
-
-  useEffect(() => {
-    // Perform Clash Detection
-    if (selectedTeacherId && dayOfWeek && timeSlot) {
-      // Check if this teacher is already assigned to a DIFFERENT class at this exact time slot and day
-      const clash = existingSessions.find(
-        (s) => s.dayOfWeek === dayOfWeek && 
-               s.timeSlotId === timeSlot.id && 
-               s.teacherId === selectedTeacherId &&
-               s.classId !== classId
-      );
-      
-      if (clash) {
-        const conflictingClass = classes.find(c => c.id === clash.classId);
-        setClashError(`Clash Detected! Teacher is already assigned to Grade ${conflictingClass?.grade}-${conflictingClass?.section} during this period.`);
-      } else {
-        setClashError(null);
-      }
-    } else {
-      setClashError(null);
-    }
+  const clashError = useMemo(() => {
+    if (!selectedTeacherId || !dayOfWeek || !timeSlot) return null;
+    const clash = existingSessions.find(
+      (s) => s.dayOfWeek === dayOfWeek &&
+             s.timeSlotId === timeSlot.id &&
+             s.teacherId === selectedTeacherId &&
+             s.classId !== classId
+    );
+    if (!clash) return null;
+    const conflictingClass = classes.find(c => c.id === clash.classId);
+    return `Clash Detected! Teacher is already assigned to Grade ${conflictingClass?.grade}-${conflictingClass?.section} during this period.`;
   }, [selectedTeacherId, dayOfWeek, timeSlot, existingSessions, classId, classes]);
 
   const handleSave = () => {
@@ -77,8 +76,7 @@ export function AssignSessionModal({
   const currentClass = classes.find(c => c.id === classId);
 
   return (
-    <Dialog open={isOpen} onOpenChange={onClose}>
-      <DialogContent className="sm:max-w-[425px] glass-card border-slate-200">
+    <DialogContent className="sm:max-w-[425px] glass-card border-slate-200">
         <DialogHeader>
           <DialogTitle className="text-xl font-semibold bg-gradient-to-r from-indigo-600 to-cyan-600 bg-clip-text text-transparent">
             Assign Class Schedule
@@ -168,6 +166,5 @@ export function AssignSessionModal({
           </Button>
         </DialogFooter>
       </DialogContent>
-    </Dialog>
   );
 }

@@ -384,7 +384,9 @@ export const studentService = {
     if (!admissionNo || String(admissionNo).toUpperCase() === 'AUTO') {
       try {
         admissionNo = await this.getNextAdmissionNo();
-      } catch {}
+      } catch {
+        // Fallback to locally generated admission number below.
+      }
     }
     if (!admissionNo) {
       admissionNo = `ADM-${new Date().getFullYear()}-${String(Math.floor(1000 + (Date.now() % 9000)))}`;

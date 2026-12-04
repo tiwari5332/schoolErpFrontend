@@ -83,7 +83,7 @@ export const getRememberedCredentials = (): { email: string; rememberMe: boolean
       email: isRemembered ? email : '',
       rememberMe: isRemembered
     };
-  } catch (e) {
+  } catch {
     return { email: '', rememberMe: false };
   }
 };

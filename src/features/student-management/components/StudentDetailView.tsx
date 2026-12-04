@@ -35,7 +35,7 @@ export function StudentDetailView({ student, onClose }: StudentDetailViewProps) 
     avgPerformance: 0,
   });
 
-  const refreshDetail = () => {
+  const refreshDetail = React.useCallback(() => {
     studentService
       .getStudentById(student.id)
       .then((res) => {
@@ -63,11 +63,11 @@ export function StudentDetailView({ student, onClose }: StudentDetailViewProps) 
         });
       })
       .catch(() => {});
-  };
+  }, [student]);
 
   useEffect(() => {
     refreshDetail();
-  }, [student.id]);
+  }, [refreshDetail]);
 
   const handleLeaveDecision = async (leaveId: string, decision: 'APPROVED' | 'REJECTED') => {
     try {

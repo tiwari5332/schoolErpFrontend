@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -23,14 +23,22 @@ export function MarksEntryModal({ exam, isOpen, onClose, onSaved }: MarksEntryMo
   const [selectedSectionId, setSelectedSectionId] = useState<string>('');
   const [records, setRecords] = useState<StudentMarksRecord[]>([]);
   const [isLocked, setIsLocked] = useState(false);
-  const [isLoading, setIsLoading] = useState(false);
+  const [loadedKey, setLoadedKey] = useState('');
   const [isSaving, setIsSaving] = useState(false);
   const [isSavedToast, setIsSavedToast] = useState(false);
+  const savedToastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (savedToastTimerRef.current) clearTimeout(savedToastTimerRef.current);
+    };
+  }, []);
 
   const currentPaper = useMemo(
     () => (exam?.papers || []).find((p) => p.id === selectedPaperId) || exam?.papers?.[0],
     [exam, selectedPaperId]
   );
+  const effectivePaperId = currentPaper?.id || '';
 
   const targetClassId = (currentPaper as any)?.classId || exam?.classId || '';
   const targetClass = useMemo(
@@ -38,40 +46,44 @@ export function MarksEntryModal({ exam, isOpen, onClose, onSaved }: MarksEntryMo
     [classes, targetClassId]
   );
 
-  useEffect(() => {
-    if (isOpen && exam && exam.papers.length > 0) {
-      setSelectedPaperId(exam.papers[0].id);
-    }
-  }, [isOpen, exam]);
-
-  useEffect(() => {
-    if (targetClass?.sections?.length) {
-      const stillValid = targetClass.sections.some((s) => s.id === selectedSectionId);
-      if (!stillValid) setSelectedSectionId(targetClass.sections[0].id);
-    } else {
-      setSelectedSectionId('');
-    }
+  const effectiveSectionId = useMemo(() => {
+    const secs = targetClass?.sections || [];
+    if (secs.length === 0) return '';
+    return secs.some((s) => s.id === selectedSectionId) ? selectedSectionId : secs[0].id;
   }, [targetClass, selectedSectionId]);
 
+  const requestKey =
+    isOpen && exam && currentPaper && targetClassId && effectiveSectionId
+      ? `${exam.id}:${targetClassId}:${effectiveSectionId}:${currentPaper.subjectId}`
+      : '';
+  const isLoading = Boolean(requestKey && loadedKey !== requestKey);
+
   useEffect(() => {
-    if (isOpen && exam && currentPaper && targetClassId && selectedSectionId) {
-      setIsLoading(true);
-      examService
-        .getMarksForPaper(
-          exam.id,
-          targetClassId,
-          selectedSectionId,
-          currentPaper.subjectId,
-          currentPaper.maxMarks
-        )
-        .then((res) => {
-          setRecords(res.students);
-          setIsLocked(res.isLocked);
-        })
-        .catch(() => setRecords([]))
-        .finally(() => setIsLoading(false));
-    }
-  }, [isOpen, exam, currentPaper, targetClassId, selectedSectionId]);
+    if (!requestKey || !exam || !currentPaper || !targetClassId || !effectiveSectionId) return;
+    let cancelled = false;
+    examService
+      .getMarksForPaper(
+        exam.id,
+        targetClassId,
+        effectiveSectionId,
+        currentPaper.subjectId,
+        currentPaper.maxMarks
+      )
+      .then((res) => {
+        if (cancelled) return;
+        setRecords(res.students);
+        setIsLocked(res.isLocked);
+      })
+      .catch(() => {
+        if (!cancelled) setRecords([]);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadedKey(requestKey);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [requestKey, exam, currentPaper, targetClassId, effectiveSectionId]);
 
   if (!exam) return null;
 
@@ -106,18 +118,19 @@ export function MarksEntryModal({ exam, isOpen, onClose, onSaved }: MarksEntryMo
   };
 
   const handleSave = async () => {
-    if (!currentPaper || !targetClassId || !selectedSectionId) return;
+    if (!currentPaper || !targetClassId || !effectiveSectionId) return;
     try {
       setIsSaving(true);
       await examService.saveMarksForPaper(
         exam.id,
         targetClassId,
-        selectedSectionId,
+        effectiveSectionId,
         currentPaper.subjectId,
         records
       );
       setIsSavedToast(true);
-      setTimeout(() => setIsSavedToast(false), 2500);
+      if (savedToastTimerRef.current) clearTimeout(savedToastTimerRef.current);
+      savedToastTimerRef.current = setTimeout(() => setIsSavedToast(false), 2500);
       toast.success('Marks saved to database!');
       onSaved();
     } catch (e: any) {
@@ -128,9 +141,9 @@ export function MarksEntryModal({ exam, isOpen, onClose, onSaved }: MarksEntryMo
   };
 
   const handleLock = async () => {
-    if (!currentPaper || !targetClassId || !selectedSectionId) return;
+    if (!currentPaper || !targetClassId || !effectiveSectionId) return;
     try {
-      await examService.lockMarksForPaper(exam.id, targetClassId, selectedSectionId, currentPaper.subjectId);
+      await examService.lockMarksForPaper(exam.id, targetClassId, effectiveSectionId, currentPaper.subjectId);
       setIsLocked(true);
       toast.success('Marks locked for this paper.');
     } catch (e: any) {
@@ -157,7 +170,7 @@ export function MarksEntryModal({ exam, isOpen, onClose, onSaved }: MarksEntryMo
           </div>
 
           <div className="flex items-center gap-2 pr-6">
-            <Select value={selectedSectionId} onValueChange={setSelectedSectionId}>
+            <Select value={effectiveSectionId} onValueChange={setSelectedSectionId}>
               <SelectTrigger className="h-9 text-xs rounded-xl w-[130px]">
                 <SelectValue placeholder="Section" />
               </SelectTrigger>
@@ -168,7 +181,7 @@ export function MarksEntryModal({ exam, isOpen, onClose, onSaved }: MarksEntryMo
               </SelectContent>
             </Select>
 
-            <Select value={selectedPaperId} onValueChange={setSelectedPaperId}>
+            <Select value={effectivePaperId} onValueChange={setSelectedPaperId}>
               <SelectTrigger className="h-9 text-xs rounded-xl w-[200px]">
                 <SelectValue placeholder="Select Paper" />
               </SelectTrigger>

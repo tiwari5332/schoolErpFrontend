@@ -21,46 +21,68 @@ export function ReportCardModal({ exam, studentId: initialStudentId, isOpen, onC
   const [students, setStudents] = useState<StudentDTO[]>([]);
   const [selectedStudentId, setSelectedStudentId] = useState(initialStudentId || '');
   const [reportCard, setReportCard] = useState<StudentReportCard | null>(null);
-  const [isLoading, setIsLoading] = useState(false);
+  const [loadedReportKey, setLoadedReportKey] = useState('');
   const [templates, setTemplates] = useState<DocumentTemplateDTO[]>([]);
   const [selectedTemplateId, setSelectedTemplateId] = useState<string>('');
   const [isDownloading, setIsDownloading] = useState(false);
   const [isSendingEmail, setIsSendingEmail] = useState(false);
-  const [recipientEmail, setRecipientEmail] = useState('');
+  const [customRecipient, setCustomRecipient] = useState<{ studentId: string; email: string } | null>(null);
 
-  useEffect(() => {
-    if (!selectedStudentId) return;
-    const stu = students.find((s) => s.id === selectedStudentId);
-    setRecipientEmail(stu?.email || stu?.guardians?.[0]?.email || '');
-  }, [selectedStudentId, students]);
+  const selectedStudent = students.find((s) => s.id === selectedStudentId);
+  const defaultStudentEmail = selectedStudent?.email || selectedStudent?.guardians?.[0]?.email || '';
+  const recipientEmail = customRecipient && customRecipient.studentId === selectedStudentId ? customRecipient.email : defaultStudentEmail;
+  const setRecipientEmail = (email: string) => setCustomRecipient({ studentId: selectedStudentId, email });
+
+  const reportRequestKey = isOpen && exam && selectedStudentId ? `${exam.id}:${selectedStudentId}` : '';
+  const isLoading = Boolean(reportRequestKey && loadedReportKey !== reportRequestKey);
 
   useEffect(() => {
     if (!isOpen || !exam) return;
+    let cancelled = false;
     documentTemplateService
       .getTemplates('REPORT_CARD')
       .then((list) => {
+        if (cancelled) return;
         setTemplates(list);
         const def = list.find((t) => t.isDefault) || list[0];
         if (def) setSelectedTemplateId(def.id);
       })
-      .catch(() => setTemplates([]));
+      .catch(() => {
+        if (!cancelled) setTemplates([]);
+      });
     studentService.getStudents({ classId: exam.classId || undefined, pageSize: 100 }).then((list) => {
+      if (cancelled) return;
       setStudents(list);
-      if (list.length > 0 && (!selectedStudentId || !list.some((s) => s.id === selectedStudentId))) {
-        setSelectedStudentId(list[0].id);
-      }
+      setSelectedStudentId((prev) => {
+        if (list.length > 0 && (!prev || !list.some((s) => s.id === prev))) {
+          return list[0].id;
+        }
+        return prev;
+      });
     });
+    return () => {
+      cancelled = true;
+    };
   }, [isOpen, exam]);
 
   useEffect(() => {
-    if (!isOpen || !exam || !selectedStudentId) return;
-    setIsLoading(true);
+    if (!reportRequestKey || !exam || !selectedStudentId) return;
+    let cancelled = false;
     examService
       .fetchReportCard(selectedStudentId, exam.id)
-      .then(setReportCard)
-      .catch(() => setReportCard(null))
-      .finally(() => setIsLoading(false));
-  }, [isOpen, exam, selectedStudentId]);
+      .then((data) => {
+        if (!cancelled) setReportCard(data);
+      })
+      .catch(() => {
+        if (!cancelled) setReportCard(null);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadedReportKey(reportRequestKey);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [reportRequestKey, exam, selectedStudentId]);
 
   if (!exam || !isOpen) return null;
 

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -21,23 +21,27 @@ export function SubjectMappingMatrix({
   subjects = [],
   classSubjects = {},
   onSaveClassSubjectsBatch,
-  initialSectionId,
   onNavigateBack,
 }: SubjectMappingMatrixProps) {
   const [viewMode, setViewMode] = useState<'matrix' | 'list'>('matrix');
   const [selectedGradeIdFilter, setSelectedGradeIdFilter] = useState<string>('all');
   const [selectedDepartmentFilter, setSelectedDepartmentFilter] = useState<string>('all');
   
-  // Local state copy for batch edits
-  const [draftClassSubjects, setDraftClassSubjects] = useState<Record<string, string[]>>({});
+  // Local state copy for batch edits (null until user modifies)
+  const [draftOverrides, setDraftOverrides] = useState<Record<string, string[]> | null>(null);
   const [hasChanges, setHasChanges] = useState<boolean>(false);
   const [copySourceGradeId, setCopySourceGradeId] = useState<string>('');
   const [copyTargetGradeId, setCopyTargetGradeId] = useState<string>('');
   const [saveSuccessMsg, setSaveSuccessMsg] = useState<string>('');
+  const saveMsgTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
-    setDraftClassSubjects(classSubjects || {});
-  }, [classSubjects]);
+    return () => {
+      if (saveMsgTimerRef.current) clearTimeout(saveMsgTimerRef.current);
+    };
+  }, []);
+
+  const draftClassSubjects = draftOverrides ?? (classSubjects || {});
 
   const handleToggleCell = (classGrpId: string, subjectId: string) => {
     const currentList = draftClassSubjects[classGrpId] || [];
@@ -46,10 +50,10 @@ export function SubjectMappingMatrix({
       ? currentList.filter(id => id !== subjectId)
       : [...currentList, subjectId];
 
-    setDraftClassSubjects(prev => ({
-      ...prev,
+    setDraftOverrides({
+      ...draftClassSubjects,
       [classGrpId]: updatedList
-    }));
+    });
     setHasChanges(true);
   };
 
@@ -58,10 +62,10 @@ export function SubjectMappingMatrix({
     const currentList = draftClassSubjects[classGrpId] || [];
     const combined = Array.from(new Set([...currentList, ...coreSubjectIds]));
 
-    setDraftClassSubjects(prev => ({
-      ...prev,
+    setDraftOverrides({
+      ...draftClassSubjects,
       [classGrpId]: combined
-    }));
+    });
     setHasChanges(true);
   };
 
@@ -69,10 +73,10 @@ export function SubjectMappingMatrix({
     if (!copySourceGradeId || !copyTargetGradeId) return;
     const sourceSubjectIds = draftClassSubjects[copySourceGradeId] || [];
 
-    setDraftClassSubjects(prev => ({
-      ...prev,
+    setDraftOverrides({
+      ...draftClassSubjects,
       [copyTargetGradeId]: [...sourceSubjectIds]
-    }));
+    });
     setHasChanges(true);
     setCopySourceGradeId('');
     setCopyTargetGradeId('');
@@ -81,12 +85,14 @@ export function SubjectMappingMatrix({
   const handleSaveChanges = () => {
     onSaveClassSubjectsBatch(draftClassSubjects);
     setHasChanges(false);
+    setDraftOverrides(null);
     setSaveSuccessMsg('Subject-Class matrix mappings saved successfully!');
-    setTimeout(() => setSaveSuccessMsg(''), 3000);
+    if (saveMsgTimerRef.current) clearTimeout(saveMsgTimerRef.current);
+    saveMsgTimerRef.current = setTimeout(() => setSaveSuccessMsg(''), 3000);
   };
 
   const handleReset = () => {
-    setDraftClassSubjects(classSubjects || {});
+    setDraftOverrides(null);
     setHasChanges(false);
   };
 

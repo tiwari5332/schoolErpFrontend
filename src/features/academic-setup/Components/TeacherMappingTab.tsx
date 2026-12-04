@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -32,19 +32,24 @@ export function TeacherMappingTab({
   onSaveMapping,
   onAssignClassTeacher,
 }: TeacherMappingTabProps) {
-  const [targetSectionId, setTargetSectionId] = useState<string>('');
+  const [selectedSectionId, setSelectedSectionId] = useState<string>('');
   const [showAllSubjects, setShowAllSubjects] = useState<boolean>(false);
   const [lastSavedSubjectId, setLastSavedSubjectId] = useState<string | null>(null);
+  const savedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Auto-select first available section if none is currently selected
-  React.useEffect(() => {
-    if (!targetSectionId && (classes || []).length > 0) {
-      const firstWithSec = (classes || []).find(c => (c?.sections || []).length > 0);
-      if (firstWithSec && (firstWithSec.sections || []).length > 0) {
-        setTargetSectionId(firstWithSec.sections[0].id);
-      }
-    }
-  }, [classes, targetSectionId]);
+  useEffect(() => {
+    return () => {
+      if (savedTimerRef.current) clearTimeout(savedTimerRef.current);
+    };
+  }, []);
+
+  const firstAvailableSectionId = React.useMemo(() => {
+    const firstWithSec = (classes || []).find(c => (c?.sections || []).length > 0);
+    return firstWithSec?.sections?.[0]?.id || '';
+  }, [classes]);
+
+  const targetSectionId = selectedSectionId || firstAvailableSectionId;
+  const setTargetSectionId = setSelectedSectionId;
 
   // Compute teacher workload across all sections and class-teacher roles
   const teacherWorkload = React.useMemo(() => {
@@ -72,7 +77,8 @@ export function TeacherMappingTab({
 
     // Show temporary feedback badge
     setLastSavedSubjectId(subjectId);
-    setTimeout(() => {
+    if (savedTimerRef.current) clearTimeout(savedTimerRef.current);
+    savedTimerRef.current = setTimeout(() => {
       setLastSavedSubjectId(null);
     }, 2000);
   };

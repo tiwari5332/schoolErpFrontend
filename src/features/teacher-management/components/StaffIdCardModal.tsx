@@ -4,7 +4,6 @@ import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Download, Loader2, ShieldCheck, User, Mail } from 'lucide-react';
 import { EduTrioLogoSimple } from '@/components/EduTrioLogo';
-import httpClient from '@/api/httpClient';
 import documentTemplateService, { DocumentTemplateDTO } from '@/api/services/documentTemplateService';
 import { toast } from '@/components/ui/Toast';
 import { Teacher } from '../constants';
@@ -21,25 +20,33 @@ export function StaffIdCardModal({ teacher, isOpen, onClose }: StaffIdCardModalP
   const [selectedTemplateId, setSelectedTemplateId] = useState<string>('');
   const [isDownloading, setIsDownloading] = useState(false);
   const [isSendingEmail, setIsSendingEmail] = useState(false);
-  const [recipientEmail, setRecipientEmail] = useState('');
+  const [customEmail, setCustomEmail] = useState<{ teacherId: string; email: string } | null>(null);
+  const recipientEmail = customEmail && customEmail.teacherId === (teacher?.id || '') ? customEmail.email : (teacher?.email || '');
+  const setRecipientEmail = (email: string) => setCustomEmail({ teacherId: teacher?.id || '', email });
 
   useEffect(() => {
     if (!isOpen) return;
-    setRecipientEmail(teacher?.email || '');
+    let cancelled = false;
     import('@/store').then(({ useSchoolStore }) => {
       useSchoolStore.getState().fetchSchoolProfileOnce().then((s) => {
-        if (s?.name) setSchoolName(s.name);
+        if (!cancelled && s?.name) setSchoolName(s.name);
       }).catch(() => {});
     });
 
     documentTemplateService
       .getTemplates('ID_CARD')
       .then((list) => {
+        if (cancelled) return;
         setTemplates(list);
         const def = list.find((t) => t.isDefault) || list[0];
         if (def) setSelectedTemplateId(def.id);
       })
-      .catch(() => setTemplates([]));
+      .catch(() => {
+        if (!cancelled) setTemplates([]);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [isOpen, teacher]);
 
   if (!teacher || !isOpen) return null;

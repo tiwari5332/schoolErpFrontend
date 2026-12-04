@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -17,13 +17,33 @@ interface AddSessionModalProps {
 }
 
 export function AddSessionModal({ isOpen, onClose, existingSessions }: AddSessionModalProps) {
-  const [startDate, setStartDate] = useState('');
-  const [endDate, setEndDate] = useState('');
-  const [name, setName] = useState('');
+  return (
+    <Dialog open={isOpen} onOpenChange={(open) => { if (!open) onClose(); }}>
+      {isOpen && <AddSessionModalContent onClose={onClose} existingSessions={existingSessions} />}
+    </Dialog>
+  );
+}
+
+function AddSessionModalContent({ onClose, existingSessions }: Omit<AddSessionModalProps, 'isOpen'>) {
+  const defaultDates = (() => {
+    const currentYear = new Date().getFullYear();
+    const defaultStart = `${currentYear + 1}-04-01`;
+    const defaultEnd = `${currentYear + 2}-03-31`;
+    return {
+      defaultStart,
+      defaultEnd,
+      defaultName: suggestSessionName(defaultStart, defaultEnd),
+      defaultCopyId: (existingSessions.find(s => s.isCurrent || s.status === 'current') || existingSessions[0])?.id || '',
+    };
+  })();
+
+  const [startDate, setStartDate] = useState(defaultDates.defaultStart);
+  const [endDate, setEndDate] = useState(defaultDates.defaultEnd);
+  const [name, setName] = useState(defaultDates.defaultName);
   const [isNameManuallyEdited, setIsNameManuallyEdited] = useState(false);
 
   const [shouldCopy, setShouldCopy] = useState(false);
-  const [copyFromSessionId, setCopyFromSessionId] = useState<string>('');
+  const [copyFromSessionId, setCopyFromSessionId] = useState<string>(defaultDates.defaultCopyId);
 
   // Inline validation errors
   const [errors, setErrors] = useState<{
@@ -35,26 +55,6 @@ export function AddSessionModal({ isOpen, onClose, existingSessions }: AddSessio
   }>({});
 
   const createSessionMutation = useCreateSession();
-
-  // Reset form when modal opens
-  useEffect(() => {
-    if (isOpen) {
-      // Default to next year's standard academic year (April 1 to March 31)
-      const currentYear = new Date().getFullYear();
-      const defaultStart = `${currentYear + 1}-04-01`;
-      const defaultEnd = `${currentYear + 2}-03-31`;
-
-      setStartDate(defaultStart);
-      setEndDate(defaultEnd);
-      setName(suggestSessionName(defaultStart, defaultEnd));
-      setIsNameManuallyEdited(false);
-      setShouldCopy(false);
-
-      const defaultCopySession = existingSessions.find(s => s.isCurrent || s.status === 'current') || existingSessions[0];
-      setCopyFromSessionId(defaultCopySession?.id || '');
-      setErrors({});
-    }
-  }, [isOpen, existingSessions]);
 
   // Auto-suggest name on date change if user hasn't explicitly customized it
   const handleStartDateChange = (val: string) => {
@@ -154,8 +154,7 @@ export function AddSessionModal({ isOpen, onClose, existingSessions }: AddSessio
   };
 
   return (
-    <Dialog open={isOpen} onOpenChange={onClose}>
-      <DialogContent className="sm:max-w-[480px] bg-white border-slate-200">
+    <DialogContent className="sm:max-w-[480px] bg-white border-slate-200">
         <DialogHeader>
           <div className="flex items-center gap-3 mb-1">
             <div className="p-3 bg-indigo-100 text-indigo-700 rounded-xl shrink-0">
@@ -296,7 +295,6 @@ export function AddSessionModal({ isOpen, onClose, existingSessions }: AddSessio
           </DialogFooter>
         </form>
       </DialogContent>
-    </Dialog>
   );
 }
 

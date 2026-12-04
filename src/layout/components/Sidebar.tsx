@@ -13,6 +13,7 @@ import { Tooltip, TooltipTrigger, TooltipContent } from "../../components/ui/too
 import { EduTrioLogoSimple } from "@/components/EduTrioLogo";
 import useAppStore from "@/store";
 import { clearAuthSession } from "@/utils/authStorage";
+import authService from "@/api/services/authService";
 import {
   Users,
   GraduationCap,
@@ -66,6 +67,7 @@ export function Sidebar() {
   const isCollapsed = state === 'collapsed' || (isMobile && state !== 'expanded');
 
   const handleLogout = () => {
+    authService.logout().catch(() => {});
     clearAuthSession();
     clearSession();
     navigate('/login');

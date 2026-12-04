@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -29,44 +29,41 @@ const PRESET_COLORS = [
 ];
 
 export function ManageDepartmentModal({ isOpen, onClose, onSave, departmentData, teachers }: ManageDepartmentModalProps) {
-  const [name, setName] = useState('');
-  const [code, setCode] = useState('');
-  const [category, setCategory] = useState<DepartmentCategory>('ACADEMIC');
-  const [description, setDescription] = useState('');
-  const [hodId, setHodId] = useState<string>('unassigned');
-  const [hodApprovalRequired, setHodApprovalRequired] = useState(false);
-  const [teacherIds, setTeacherIds] = useState<string[]>([]);
-  const [status, setStatus] = useState<'Active' | 'Inactive'>('Active');
-  const [color, setColor] = useState<string>('#6366F1');
+  return (
+    <Dialog open={isOpen} onOpenChange={(open) => { if (!open) onClose(); }}>
+      {isOpen && (
+        <ManageDepartmentModalContent
+          key={departmentData?.id || 'new'}
+          onClose={onClose}
+          onSave={onSave}
+          departmentData={departmentData}
+          teachers={teachers}
+        />
+      )}
+    </Dialog>
+  );
+}
+
+function ManageDepartmentModalContent({ onClose, onSave, departmentData, teachers }: Omit<ManageDepartmentModalProps, 'isOpen'>) {
+  const isActInit =
+    !departmentData ||
+    !departmentData.status ||
+    departmentData.status.toString().toUpperCase() === 'ACTIVE' ||
+    departmentData.status === 'Active';
+
+  const [name, setName] = useState(departmentData?.name || '');
+  const [code, setCode] = useState(departmentData?.code || '');
+  const [category, setCategory] = useState<DepartmentCategory>(departmentData?.category || 'ACADEMIC');
+  const [description, setDescription] = useState(departmentData?.description || '');
+  const [hodId, setHodId] = useState<string>(departmentData?.hodTeacherId || departmentData?.hodId || 'unassigned');
+  const [hodApprovalRequired, setHodApprovalRequired] = useState(Boolean(departmentData?.hodApprovalRequired));
+  const [teacherIds, setTeacherIds] = useState<string[]>(
+    Array.isArray(departmentData?.teacherIds) ? departmentData.teacherIds : [],
+  );
+  const [status, setStatus] = useState<'Active' | 'Inactive'>(isActInit ? 'Active' : 'Inactive');
+  const [color, setColor] = useState<string>(departmentData?.color || '#6366F1');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [apiError, setApiError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (isOpen && departmentData) {
-      setName(departmentData.name || '');
-      setCode(departmentData.code || '');
-      setCategory(departmentData.category || 'ACADEMIC');
-      setDescription(departmentData.description || '');
-      setHodId(departmentData.hodTeacherId || departmentData.hodId || 'unassigned');
-      setHodApprovalRequired(Boolean(departmentData.hodApprovalRequired));
-      setTeacherIds(Array.isArray(departmentData.teacherIds) ? departmentData.teacherIds : []);
-      const isAct = !departmentData.status || departmentData.status.toString().toUpperCase() === 'ACTIVE' || departmentData.status === 'Active';
-      setStatus(isAct ? 'Active' : 'Inactive');
-      setColor(departmentData.color || '#6366F1');
-    } else if (isOpen && !departmentData) {
-      setName('');
-      setCode('');
-      setCategory('ACADEMIC');
-      setDescription('');
-      setHodId('unassigned');
-      setHodApprovalRequired(false);
-      setTeacherIds([]);
-      setStatus('Active');
-      setColor('#6366F1');
-    }
-    setApiError(null);
-    setIsSubmitting(false);
-  }, [isOpen, departmentData]);
 
   const handleHodChange = (val: string) => {
     setHodId(val);
@@ -108,8 +105,7 @@ export function ManageDepartmentModal({ isOpen, onClose, onSave, departmentData,
   };
 
   return (
-    <Dialog open={isOpen} onOpenChange={onClose}>
-      <DialogContent className="sm:max-w-[540px] bg-white border-slate-200 max-h-[88vh] overflow-y-auto">
+    <DialogContent className="sm:max-w-[540px] bg-white border-slate-200 max-h-[88vh] overflow-y-auto">
         <DialogHeader>
           <div className="flex items-center gap-3 mb-2">
             <div
@@ -304,7 +300,6 @@ export function ManageDepartmentModal({ isOpen, onClose, onSave, departmentData,
           </Button>
         </DialogFooter>
       </DialogContent>
-    </Dialog>
   );
 }
 

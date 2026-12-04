@@ -6,7 +6,8 @@ import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import useAppStore, { useSchoolStore } from "@/store";
-import httpClient from "@/api/httpClient";
+import httpClient, { isCancelledError } from "@/api/httpClient";
+import authService from "@/api/services/authService";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -107,11 +108,13 @@ export function DashboardHeader() {
   const roleLabel = user?.roleName || user?.role || "Administrator";
 
   useEffect(() => {
+    const controller = new AbortController();
     useSchoolStore.getState().fetchSchoolProfileOnce().catch(() => {});
 
     httpClient
-      .get<any>("/api/notifications", { params: { pageSize: 20 } })
+      .get<any>("/api/notifications", { params: { pageSize: 20 }, signal: controller.signal })
       .then((res) => {
+        if (controller.signal.aborted) return;
         const items = res.data?.data?.items || res.data?.items || [];
         if (Array.isArray(items)) {
           setNotifications(
@@ -126,19 +129,26 @@ export function DashboardHeader() {
           );
         }
       })
-      .catch(() => setNotifications([]));
+      .catch((err) => {
+        if (!isCancelledError(err) && !controller.signal.aborted) {
+          setNotifications([]);
+        }
+      });
+
+    return () => controller.abort();
   }, [location.pathname]);
 
   useEffect(() => {
     const q = searchQuery.trim();
     if (!isSearchOpen || q.length < 2) {
-      setDynamicResults([]);
       return;
     }
+    const controller = new AbortController();
     const timer = setTimeout(() => {
       httpClient
-        .get<any>("/api/search", { params: { q, limit: 6 } })
+        .get<any>("/api/search", { params: { q, limit: 6 }, signal: controller.signal })
         .then((res) => {
+          if (controller.signal.aborted) return;
           const data = res.data?.data || res.data;
           const mapped: Array<{ title: string; category: string; path: string; icon: any }> = [];
           for (const st of data?.students || []) {
@@ -149,9 +159,16 @@ export function DashboardHeader() {
           }
           setDynamicResults(mapped);
         })
-        .catch(() => setDynamicResults([]));
+        .catch((err) => {
+          if (!isCancelledError(err) && !controller.signal.aborted) {
+            setDynamicResults([]);
+          }
+        });
     }, 250);
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
   }, [searchQuery, isSearchOpen]);
 
   useEffect(() => {
@@ -198,7 +215,8 @@ export function DashboardHeader() {
       item.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
       item.category.toLowerCase().includes(searchQuery.toLowerCase()),
   );
-  const searchResults = [...dynamicResults, ...filteredNav];
+  const displayedDynamicResults = !isSearchOpen || searchQuery.trim().length < 2 ? [] : dynamicResults;
+  const searchResults = [...displayedDynamicResults, ...filteredNav];
 
   return (
     <>
@@ -342,6 +360,7 @@ export function DashboardHeader() {
                 <DropdownMenuSeparator />
                 <DropdownMenuItem
                   onClick={() => {
+                    authService.logout().catch(() => {});
                     clearSession();
                     navigate("/login");
                   }}

@@ -34,20 +34,23 @@ export function StudentBehaviorTab({ studentId }: StudentBehaviorTabProps) {
   const [points, setPoints] = useState(5);
   const [isSaving, setIsSaving] = useState(false);
 
-  const loadIncidents = async () => {
-    try {
-      setIsLoading(true);
-      const items = await studentService.getIncidents(studentId);
-      setIncidents(Array.isArray(items) ? items : []);
-    } catch {
-      setIncidents([]);
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
   useEffect(() => {
-    if (studentId) loadIncidents();
+    if (!studentId) return;
+    let cancelled = false;
+    studentService
+      .getIncidents(studentId)
+      .then((items) => {
+        if (!cancelled) setIncidents(Array.isArray(items) ? items : []);
+      })
+      .catch(() => {
+        if (!cancelled) setIncidents([]);
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [studentId]);
 
   const handleLogIncident = async (e: React.FormEvent) => {

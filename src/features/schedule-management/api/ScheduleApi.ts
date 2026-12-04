@@ -1,6 +1,5 @@
 import httpClient, { cachedGet } from '../../../api/httpClient';
 import { CACHE_TTL } from '../../../api/cachePolicy';
-import { syncAfterMutation } from '../../../api/crossModuleSync';
 import {
   TimeSlot,
   Subject,

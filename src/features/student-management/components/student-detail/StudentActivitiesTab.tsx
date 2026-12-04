@@ -18,23 +18,37 @@ interface StudentActivitiesTabProps {
 }
 
 export function StudentActivitiesTab({ studentId, activities: initialActivities }: StudentActivitiesTabProps) {
-  const [activities, setActivities] = useState<StudentActivityItem[]>(initialActivities || []);
+  const [fetchedActivities, setFetchedActivities] = useState<{ studentId: string; items: StudentActivityItem[] }>({
+    studentId: '',
+    items: [],
+  });
 
   useEffect(() => {
-    if (Array.isArray(initialActivities)) {
-      setActivities(initialActivities);
-      return;
-    }
-    if (!studentId) return;
+    if (Array.isArray(initialActivities) || !studentId) return;
+    let cancelled = false;
     studentService
       .getStudentById(studentId)
       .then((res) => {
-        if (Array.isArray(res?.recentActivities)) {
-          setActivities(res.recentActivities);
+        if (!cancelled) {
+          setFetchedActivities({
+            studentId,
+            items: Array.isArray(res?.recentActivities) ? res.recentActivities : [],
+          });
         }
       })
-      .catch(() => setActivities([]));
+      .catch(() => {
+        if (!cancelled) setFetchedActivities({ studentId, items: [] });
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [studentId, initialActivities]);
+
+  const activities = Array.isArray(initialActivities)
+    ? initialActivities
+    : fetchedActivities.studentId === studentId
+    ? fetchedActivities.items
+    : [];
 
   return (
     <Card className="border-0 shadow-xl hover-lift glass-card">

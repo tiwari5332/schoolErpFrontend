@@ -6,7 +6,6 @@ import { Exam } from '../types';
 import { Printer, ShieldCheck, User, AlertTriangle } from 'lucide-react';
 import { EduTrioLogoSimple } from '@/components/EduTrioLogo';
 import studentService, { StudentDTO } from '@/api/services/studentService';
-import httpClient from '@/api/httpClient';
 
 interface AdmitCardModalProps {
   exam: Exam | null;
@@ -23,25 +22,35 @@ export function AdmitCardModal({ exam, studentId: initialStudentId, isOpen, onCl
 
   useEffect(() => {
     if (!isOpen || !exam) return;
+    let cancelled = false;
     import('@/store').then(({ useSchoolStore }) => {
       const store = useSchoolStore.getState();
       store.fetchSchoolProfileOnce().then((s) => {
-        if (s?.name) setSchoolName(s.name);
+        if (!cancelled && s?.name) setSchoolName(s.name);
       }).catch(() => {});
       store.fetchSchoolPreferencesOnce().then((p) => {
-        setBlockOnDues(Boolean(p?.blockAdmitCardOnDues));
+        if (!cancelled) setBlockOnDues(Boolean(p?.blockAdmitCardOnDues));
       }).catch(() => {});
     });
 
     studentService
       .getStudents({ classId: exam.classId || undefined, pageSize: 100 })
       .then((list) => {
+        if (cancelled) return;
         setStudents(list);
-        if (list.length > 0 && (!selectedStudentId || !list.some((s) => s.id === selectedStudentId))) {
-          setSelectedStudentId(list[0].id);
-        }
+        setSelectedStudentId((prev) => {
+          if (list.length > 0 && (!prev || !list.some((s) => s.id === prev))) {
+            return list[0].id;
+          }
+          return prev;
+        });
       })
-      .catch(() => setStudents([]));
+      .catch(() => {
+        if (!cancelled) setStudents([]);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [isOpen, exam]);
 
   if (!exam || !isOpen) return null;

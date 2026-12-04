@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect } from 'react';
 import { ScheduleSession, TimeSlot, Teacher, Subject, ClassSection } from '../Constants';
 import { ScheduleApi } from '../api/ScheduleApi';
 import { toast } from '@/components/ui/Toast';
@@ -49,26 +49,29 @@ export function useScheduleManagement() {
     fetchBaseData();
   }, []);
 
-  const loadSessions = useCallback(async () => {
-    try {
-      if (viewMode === 'class' && activeClassId) {
-        const cls = classes.find((c) => c.id === activeClassId);
-        if (cls) {
-          const rows = await ScheduleApi.getSessionsByClass(cls.parentClassId, cls.sectionId);
-          setSessions(rows);
-        }
-      } else if (viewMode === 'teacher' && activeTeacherId) {
-        const rows = await ScheduleApi.getSessionsByTeacher(activeTeacherId);
-        setSessions(rows);
-      }
-    } catch {
-      setSessions([]);
-    }
-  }, [viewMode, activeClassId, activeTeacherId, classes]);
-
   useEffect(() => {
-    loadSessions();
-  }, [loadSessions]);
+    let cancelled = false;
+    const run = async () => {
+      try {
+        if (viewMode === 'class' && activeClassId) {
+          const cls = classes.find((c) => c.id === activeClassId);
+          if (cls) {
+            const rows = await ScheduleApi.getSessionsByClass(cls.parentClassId, cls.sectionId);
+            if (!cancelled) setSessions(rows);
+          }
+        } else if (viewMode === 'teacher' && activeTeacherId) {
+          const rows = await ScheduleApi.getSessionsByTeacher(activeTeacherId);
+          if (!cancelled) setSessions(rows);
+        }
+      } catch {
+        if (!cancelled) setSessions([]);
+      }
+    };
+    run();
+    return () => {
+      cancelled = true;
+    };
+  }, [viewMode, activeClassId, activeTeacherId, classes]);
 
   const activeFilterId = viewMode === 'class' ? activeClassId : activeTeacherId;
 

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { Card, CardHeader } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -50,7 +50,7 @@ export function AdminList() {
   const [inviteLink, setInviteLink] = useState<string | null>(null);
   const [inviteError, setInviteError] = useState<string | null>(null);
 
-  const loadRbacData = async () => {
+  const loadRbacData = useCallback(async () => {
     try {
       setIsLoadingRoles(true);
       const [roles, groups] = await Promise.all([
@@ -71,10 +71,27 @@ export function AdminList() {
     } finally {
       setIsLoadingRoles(false);
     }
-  };
+  }, [selectedRoleId, inviteRoleId]);
 
   useEffect(() => {
-    loadRbacData();
+    let cancelled = false;
+    Promise.all([adminService.getRoles(), adminService.getPermissions()])
+      .then(([roles, groups]) => {
+        if (cancelled) return;
+        setRolesList(roles);
+        setPermissionGroups(groups);
+        if (roles.length > 0) {
+          setSelectedRoleId((prev) => prev || roles[0].id);
+          const nonSuper = roles.find((r) => r.key !== 'SUPER_ADMIN') || roles[0];
+          setInviteRoleId((prev) => prev || nonSuper.id);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) toast.error('Failed to load roles & permissions from server.');
+      });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const activeRole = rolesList.find((r) => r.id === selectedRoleId) || rolesList[0];

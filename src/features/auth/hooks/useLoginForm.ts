@@ -23,11 +23,15 @@ export function useLoginForm() {
   const [authChallenge, setAuthChallenge] = useState<AuthChallengeState | null>(null);
 
   // Form state including selected tenantId (empty initially if not previously remembered)
-  const [formData, setFormData] = useState({
-    email: '',
-    password: '',
-    tenantId: getRememberedTenantId() || '',
-    rememberMe: false,
+  const [formData, setFormData] = useState(() => {
+    const remembered = getRememberedCredentials();
+    const rememberedTenant = getRememberedTenantId();
+    return {
+      email: remembered.rememberMe && remembered.email ? remembered.email : '',
+      password: '',
+      tenantId: remembered.rememberMe && rememberedTenant ? rememberedTenant : '',
+      rememberMe: remembered.rememberMe,
+    };
   });
 
   const [errors, setErrors] = useState<{ [key: string]: string }>({});
@@ -41,23 +45,12 @@ export function useLoginForm() {
   // Debounced search query for tenant search input (300ms)
   const debouncedTenantSearch = useDebounce(tenantSearchQuery, 300);
 
-  // 1. Initial check for existing token or remembered credentials
+  // 1. Initial check for existing token
   useEffect(() => {
     const existingToken = getStoredAuthToken();
     if (existingToken) {
       navigate(ROUTES.ADMIN_DASHBOARD, { replace: true });
-      return;
     }
-
-    const remembered = getRememberedCredentials();
-    const rememberedTenant = getRememberedTenantId();
-
-    setFormData((prev) => ({
-      ...prev,
-      email: remembered.rememberMe && remembered.email ? remembered.email : prev.email,
-      tenantId: remembered.rememberMe && rememberedTenant ? rememberedTenant : '',
-      rememberMe: remembered.rememberMe,
-    }));
   }, [navigate]);
 
   // 2. Fetch initial list of tenants on mount (no default auto-selection)

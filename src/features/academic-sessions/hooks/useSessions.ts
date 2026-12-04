@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { queryKeys } from '../../../api/queryKeys';
 import sessionService from '../../../api/services/sessionService';
-import { useAppStore, useAuthSession } from '../../../store';
+import { useAuthSession, useSessionStore } from '../../../store';
 import { toast } from '../../../components/ui/Toast';
 import {
   AcademicSession,
@@ -76,7 +76,7 @@ export function useSessions() {
  */
 export function useSelectedSession() {
   const queryClient = useQueryClient();
-  const { selectedSessionId, selectedSession, setSelectedSessionId, setSelectedSession } = useAppStore();
+  const { selectedSessionId, selectedSession, setSelectedSessionId, setSelectedSession } = useSessionStore();
 
   const { data: me, isLoading: isMeLoading } = useCurrentUserQuery();
   const { sessions, sortedSessions, isLoading: isSessionsLoading, isError, error, refetch } = useSessions();

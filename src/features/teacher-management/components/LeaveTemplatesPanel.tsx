@@ -59,7 +59,21 @@ export function LeaveTemplatesPanel({ teachers }: LeaveTemplatesPanelProps) {
   };
 
   useEffect(() => {
-    loadTemplates();
+    let cancelled = false;
+    teacherService
+      .getLeaveTemplates()
+      .then((list) => {
+        if (!cancelled) setTemplates(Array.isArray(list) ? list : []);
+      })
+      .catch(() => {
+        if (!cancelled) setTemplates([]);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const openNew = () => {

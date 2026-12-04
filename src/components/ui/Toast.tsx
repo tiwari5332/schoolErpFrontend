@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { 
   AlertTriangle, 
   Info, 
@@ -32,11 +32,26 @@ export function ToastCard({
 }: ToastProps) {
   const [isVisible, setIsVisible] = useState(false);
   const [progress, setProgress] = useState(100);
+  const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const handleClose = useCallback(() => {
+    setIsVisible(false);
+    if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
+    closeTimerRef.current = setTimeout(() => {
+      if (onClose) onClose();
+    }, 300);
+  }, [onClose]);
+
+  useEffect(() => {
+    return () => {
+      if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     const enterTimeout = setTimeout(() => setIsVisible(true), 10);
     
-    let interval: any;
+    let interval: ReturnType<typeof setInterval> | undefined;
     if (duration > 0) {
       const startTime = Date.now();
       interval = setInterval(() => {
@@ -54,14 +69,7 @@ export function ToastCard({
       clearTimeout(enterTimeout);
       if (interval) clearInterval(interval);
     };
-  }, [duration]);
-
-  const handleClose = () => {
-    setIsVisible(false);
-    setTimeout(() => {
-      if (onClose) onClose();
-    }, 300);
-  };
+  }, [duration, handleClose]);
 
   const getVariant = () => {
     switch (type) {
@@ -184,10 +192,8 @@ export const toast = {
 
 export function ToastContainer({ position = "top-right" }: { position?: "top-right" | "top-left" | "bottom-right" | "bottom-left" }) {
   const [toasts, setToasts] = useState<ToastItem[]>(activeToasts);
-  const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
-    setMounted(true);
     const handleChange = (newToasts: ToastItem[]) => {
       setToasts(newToasts);
     };
@@ -197,7 +203,7 @@ export function ToastContainer({ position = "top-right" }: { position?: "top-rig
     };
   }, []);
 
-  if (!mounted || toasts.length === 0) return null;
+  if (typeof document === "undefined" || toasts.length === 0) return null;
 
   const positionClasses = {
     "top-right": "top-5 right-5",

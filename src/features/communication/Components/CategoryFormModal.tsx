@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -84,26 +84,30 @@ export function CategoryFormModal({
   category,
   onSave
 }: CategoryFormModalProps) {
+  return (
+    <Dialog open={isOpen} onOpenChange={(open) => { if (!open) onClose(); }}>
+      {isOpen && (
+        <CategoryFormModalContent
+          key={category?.id || 'new'}
+          onClose={onClose}
+          category={category}
+          onSave={onSave}
+        />
+      )}
+    </Dialog>
+  );
+}
+
+function CategoryFormModalContent({
+  onClose,
+  category,
+  onSave
+}: Omit<CategoryFormModalProps, 'isOpen'>) {
   const isEditing = Boolean(category);
 
-  const [name, setName] = useState('');
-  const [color, setColor] = useState<EventCategory['color']>('cyan');
-  const [description, setDescription] = useState('');
-
-  // Sync state whenever modal opens or category changes
-  useEffect(() => {
-    if (isOpen) {
-      if (category) {
-        setName(category.name || '');
-        setColor(category.color || 'cyan');
-        setDescription(category.description || '');
-      } else {
-        setName('');
-        setColor('cyan');
-        setDescription('');
-      }
-    }
-  }, [isOpen, category]);
+  const [name, setName] = useState(category?.name || '');
+  const [color, setColor] = useState<EventCategory['color']>(category?.color || 'cyan');
+  const [description, setDescription] = useState(category?.description || '');
 
   const handleSubmit = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
@@ -123,8 +127,7 @@ export function CategoryFormModal({
   };
 
   return (
-    <Dialog open={isOpen} onOpenChange={(open) => { if (!open) onClose(); }}>
-      <DialogContent className="sm:max-w-[540px] bg-white rounded-2xl p-6 border border-slate-200/80 shadow-2xl space-y-5">
+    <DialogContent className="sm:max-w-[540px] bg-white rounded-2xl p-6 border border-slate-200/80 shadow-2xl space-y-5">
         <DialogHeader className="pb-3 border-b border-slate-100">
           <div className="flex items-center gap-3">
             <div className={`p-2.5 rounded-xl text-white shadow-sm shrink-0 ${
@@ -265,6 +268,5 @@ export function CategoryFormModal({
           </DialogFooter>
         </form>
       </DialogContent>
-    </Dialog>
   );
 }

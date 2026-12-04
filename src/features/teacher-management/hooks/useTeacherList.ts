@@ -22,7 +22,10 @@ export function useTeacherList() {
   const updateTeacherMutation = useUpdateTeacher();
   const deleteTeacherMutation = useDeleteTeacher();
 
-  const [isFormOpen, setIsFormOpen] = useState(false);
+  const [isFormOpen, setIsFormOpen] = useState(() => {
+    if (typeof window === "undefined") return false;
+    return new URLSearchParams(window.location.search).get("action") === "add";
+  });
   const [isDetailViewOpen, setIsDetailViewOpen] = useState(false);
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
 
@@ -34,7 +37,7 @@ export function useTeacherList() {
     if (typeof window !== "undefined") {
       const params = new URLSearchParams(window.location.search);
       if (params.get("action") === "add") {
-        setIsFormOpen(true);
+        // Initial open state handled lazily via useState initializer.
         const newUrl = window.location.pathname;
         window.history.replaceState({}, "", newUrl);
       }

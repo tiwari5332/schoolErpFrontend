@@ -22,8 +22,6 @@ import { Input } from '@/components/ui/input';
 import { BULK_CONFIGS, downloadBulkTemplate, EntityUploadConfig } from './bulkUploadTemplates';
 import httpClient from '@/api/httpClient';
 import { exportReport } from '@/core/export/exportService';
-import { useQueryClient } from '@tanstack/react-query';
-import { queryKeys } from '@/api/queryKeys';
 import { toast } from '@/components/ui/Toast';
 
 const ICON_MAP: Record<string, React.ElementType> = {
@@ -53,22 +51,22 @@ interface UploadHistoryItem {
 }
 
 export function BulkUploadFeature() {
-  const queryClient = useQueryClient();
   const [activeTab, setActiveTab] = useState<'wizard' | 'history'>('wizard');
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
   const [selectedEntity, setSelectedEntity] = useState<string>('students');
   const [file, setFile] = useState<File | null>(null);
-  const [isParsing, setIsParsing] = useState(false);
+  const [_isParsing, setIsParsing] = useState(false);
   const [parsedRows, setParsedRows] = useState<ParsedRow[]>([]);
   const [filterErrorsOnly, setFilterErrorsOnly] = useState(false);
   const [isCommitting, setIsCommitting] = useState(false);
-  const [commitProgress, setCommitProgress] = useState(0);
+  const [_commitProgress, setCommitProgress] = useState(0);
   const [commitResult, setCommitResult] = useState<{ success: number; failed: number } | null>(null);
   const [history, setHistory] = useState<UploadHistoryItem[]>([]);
 
-  const loadImportHistory = React.useCallback(async () => {
+  const loadImportHistory = React.useCallback(async (signal?: AbortSignal) => {
     try {
-      const res = await httpClient.get<any>('/api/bulk/imports');
+      const res = await httpClient.get<any>('/api/bulk/imports', { signal });
+      if (signal?.aborted) return;
       const items = res.data?.data?.items || res.data?.items || [];
       setHistory(
         items.map((item: any) => ({
@@ -88,8 +86,28 @@ export function BulkUploadFeature() {
   }, []);
 
   React.useEffect(() => {
-    loadImportHistory();
-  }, [loadImportHistory]);
+    const controller = new AbortController();
+    httpClient
+      .get<any>('/api/bulk/imports', { signal: controller.signal })
+      .then((res) => {
+        if (controller.signal.aborted) return;
+        const items = res.data?.data?.items || res.data?.items || [];
+        setHistory(
+          items.map((item: any) => ({
+            id: item.id,
+            entity: item.entity,
+            filename: item.fileName,
+            total: item.totalRows,
+            success: item.validRows,
+            failed: item.errorRows,
+            date: item.createdAt ? new Date(item.createdAt).toLocaleString() : '—',
+            status: item.status === 'COMMITTED' ? 'Completed' : item.status === 'CANCELLED' ? 'Failed' : 'Partial',
+          }))
+        );
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, []);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 

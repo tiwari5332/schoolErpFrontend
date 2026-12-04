@@ -31,50 +31,73 @@ interface ClearanceData {
 
 export function StudentTcModal({ student, isOpen, onClose }: StudentTcModalProps) {
   const [certType, setCertType] = useState<'TC' | 'BONAFIDE'>('TC');
-  const [clearance, setClearance] = useState<ClearanceData | null>(null);
-  const [isLoadingClearance, setIsLoadingClearance] = useState(false);
-  const [overrideDues, setOverrideDues] = useState(false);
-  const [issuedTcNo, setIssuedTcNo] = useState<string | null>(null);
+  const [clearanceState, setClearanceState] = useState<{ reqKey: string; data: ClearanceData | null; guardianEmail?: string }>({
+    reqKey: '',
+    data: null,
+  });
+  const [overrideState, setOverrideState] = useState<{ reqKey: string; val: boolean }>({ reqKey: '', val: false });
+  const [issuedState, setIssuedState] = useState<{ reqKey: string; tcNo: string | null }>({ reqKey: '', tcNo: null });
   const [isIssuing, setIsIssuing] = useState(false);
   const [isSendingEmail, setIsSendingEmail] = useState(false);
-  const [recipientEmail, setRecipientEmail] = useState('');
+  const [customEmail, setCustomEmail] = useState<{ reqKey: string; email: string } | null>(null);
   const [reason, setReason] = useState('Parent relocated / Academic progression');
   const [templates, setTemplates] = useState<DocumentTemplateDTO[]>([]);
   const [selectedTemplateId, setSelectedTemplateId] = useState<string>('');
 
+  const reqKey = isOpen && student?.id ? `${student.id}` : '';
+  const clearance = clearanceState.reqKey === reqKey ? clearanceState.data : null;
+  const isLoadingClearance = Boolean(reqKey && clearanceState.reqKey !== reqKey);
+  const overrideDues = overrideState.reqKey === reqKey ? overrideState.val : false;
+  const setOverrideDues = (val: boolean) => setOverrideState({ reqKey, val });
+  const issuedTcNo = issuedState.reqKey === reqKey ? issuedState.tcNo : null;
+  const setIssuedTcNo = (tcNo: string | null) => setIssuedState({ reqKey, tcNo });
+  const defaultEmail =
+    (clearanceState.reqKey === reqKey ? clearanceState.guardianEmail : undefined) ||
+    student?.email ||
+    (student as any)?.guardians?.[0]?.email ||
+    '';
+  const recipientEmail = customEmail && customEmail.reqKey === reqKey ? customEmail.email : defaultEmail;
+  const setRecipientEmail = (email: string) => setCustomEmail({ reqKey, email });
+
   useEffect(() => {
-    if (!isOpen || !student?.id) return;
-    setOverrideDues(false);
-    setIssuedTcNo(null);
-    setRecipientEmail(student.email || (student as any)?.guardians?.[0]?.email || '');
-    setIsLoadingClearance(true);
+    if (!reqKey || !student?.id) return;
+    let cancelled = false;
     documentTemplateService
       .getTemplates('TRANSFER_CERTIFICATE')
       .then((list) => {
+        if (cancelled) return;
         setTemplates(list);
         const def = list.find((t) => t.isDefault) || list[0];
         if (def) setSelectedTemplateId(def.id);
       })
-      .catch(() => setTemplates([]));
+      .catch(() => {
+        if (!cancelled) setTemplates([]);
+      });
     httpClient
       .get(`/api/students/${student.id}/clearance`)
       .then((res) => {
+        if (cancelled) return;
         const data = res.data?.data || res.data;
-        setClearance(data);
         const gEmail = data?.guardians?.[0]?.email;
-        if (gEmail) setRecipientEmail(gEmail);
+        setClearanceState({ reqKey, data, guardianEmail: gEmail });
       })
       .catch(() => {
+        if (cancelled) return;
         const due = Number((student as any).feeDue || 0);
-        setClearance({
-          feeDue: due,
-          unpaidLinesCount: due > 0 ? 1 : 0,
-          cleared: due <= 0,
-          attendancePercent: Number((student as any).attendancePercent || 0),
+        setClearanceState({
+          reqKey,
+          data: {
+            feeDue: due,
+            unpaidLinesCount: due > 0 ? 1 : 0,
+            cleared: due <= 0,
+            attendancePercent: Number((student as any).attendancePercent || 0),
+          },
         });
-      })
-      .finally(() => setIsLoadingClearance(false));
-  }, [isOpen, student]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [reqKey, student]);
 
   if (!student || !isOpen) return null;
 

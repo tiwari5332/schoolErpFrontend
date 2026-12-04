@@ -23,13 +23,17 @@ interface TeacherDetailViewProps {
 }
 
 export function TeacherDetailView({ teacher, onClose }: TeacherDetailViewProps) {
-  const [hydratedTeacher, setHydratedTeacher] = useState<Teacher>(teacher);
+  const [hydratedDetail, setHydratedDetail] = useState<{ teacherId: string; staff: Teacher } | null>(null);
   const [attendanceSummary, setAttendanceSummary] = useState<AttendanceSummaryDTO | null>(null);
   const [leaveBalance, setLeaveBalance] = useState<LeaveBalanceItemDTO[]>([]);
   const [weeklyPeriodsCount, setWeeklyPeriodsCount] = useState<number>(0);
 
+  const hydratedTeacher = hydratedDetail && hydratedDetail.teacherId === teacher?.id ? hydratedDetail.staff : teacher;
+  const setHydratedTeacher = (staff: Teacher) => {
+    if (teacher?.id) setHydratedDetail({ teacherId: teacher.id, staff });
+  };
+
   useEffect(() => {
-    setHydratedTeacher(teacher);
     if (!teacher?.id) return;
 
     let mounted = true;
@@ -39,7 +43,7 @@ export function TeacherDetailView({ teacher, onClose }: TeacherDetailViewProps) 
     ]).then(([detail, sessions]) => {
       if (!mounted) return;
       if (detail?.staff) {
-        setHydratedTeacher(detail.staff);
+        setHydratedDetail({ teacherId: teacher.id, staff: detail.staff });
         setAttendanceSummary(detail.attendanceSummary || null);
         setLeaveBalance(Array.isArray(detail.leaveBalance) ? detail.leaveBalance : []);
       }

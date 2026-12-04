@@ -56,6 +56,11 @@ interface UploadedDocDraft {
   fileData: string;
 }
 
+let fallbackAdmSeq = 1;
+function createFallbackAdmissionNo(): string {
+  return `ADM-${new Date().getFullYear()}-${String(1000 + ((Date.now() + fallbackAdmSeq++) % 9000))}`;
+}
+
 export function StudentForm({ student, onClose, onSave }: StudentFormProps) {
   const isEditMode = !!student;
   const { classes: liveClasses } = useClassesQuery();
@@ -143,22 +148,24 @@ export function StudentForm({ student, onClose, onSave }: StudentFormProps) {
     tcNumber: student?.tcNumber || '',
   });
 
-  useEffect(() => {
-    if (!formData.academicYear && defaultSessionId) {
-      setFormData((prev) => ({ ...prev, academicYear: defaultSessionId }));
-    }
-  }, [defaultSessionId, formData.academicYear]);
+  const effectiveAcademicYear = formData.academicYear || defaultSessionId || '';
 
   // Auto-generate Student ID for every new student (School short form + number)
   useEffect(() => {
     if (isEditMode || formData.admissionNumber) return;
+    let cancelled = false;
     studentService
       .getNextAdmissionNo()
       .then((no) => {
-        if (no) setFormData((prev) => (prev.admissionNumber ? prev : { ...prev, admissionNumber: no }));
+        if (!cancelled && no) {
+          setFormData((prev) => (prev.admissionNumber ? prev : { ...prev, admissionNumber: no }));
+        }
       })
       .catch(() => {});
-  }, [isEditMode]);
+    return () => {
+      cancelled = true;
+    };
+  }, [isEditMode, formData.admissionNumber]);
 
   const classOptions = useMemo(() => {
     if (liveClasses.length > 0) {
@@ -195,7 +202,7 @@ export function StudentForm({ student, onClose, onSave }: StudentFormProps) {
       const next = await studentService.getNextAdmissionNo();
       if (next) handleInputChange('admissionNumber', next);
     } catch {
-      handleInputChange('admissionNumber', `ADM-${new Date().getFullYear()}-${String(Math.floor(1000 + Math.random() * 9000))}`);
+      handleInputChange('admissionNumber', createFallbackAdmissionNo());
     } finally {
       setIsGeneratingAdmNo(false);
     }
@@ -334,7 +341,7 @@ export function StudentForm({ student, onClose, onSave }: StudentFormProps) {
         [STUDENT_FIELD_KEYS.GRADE]: formData.grade,
         [STUDENT_FIELD_KEYS.CLASS]: formData.classSection || student?.class,
         [STUDENT_FIELD_KEYS.SECTION]: formData.classSection || student?.section || 'A',
-        [STUDENT_FIELD_KEYS.BATCH_CODE]: formData.academicYear,
+        [STUDENT_FIELD_KEYS.BATCH_CODE]: effectiveAcademicYear,
         [STUDENT_FIELD_KEYS.ROLL_NO]: formData.rollNumber,
         [STUDENT_FIELD_KEYS.FATHER_NAME]: formData.fatherName || student?.guardian,
         [STUDENT_FIELD_KEYS.PHONE]: formData.studentPhoneNumber || formData.smsContactNumber || student?.phone,
@@ -350,7 +357,7 @@ export function StudentForm({ student, onClose, onSave }: StudentFormProps) {
       admissionNumber: formData.admissionNumber.trim(),
       classId: formData.classId || selectedClassOption?.id,
       sectionId: formData.sectionId,
-      sessionId: formData.academicYear,
+      sessionId: effectiveAcademicYear,
       photoUrl: profileImage || undefined,
       signatureImage: signatureImage || undefined,
       rollNumber: formData.rollNumber,
@@ -525,7 +532,7 @@ export function StudentForm({ student, onClose, onSave }: StudentFormProps) {
                   {/* Student's Phone Number */}
                   <div className="space-y-1.5">
                     <Label htmlFor="studentPhoneNumber" className="text-xs font-semibold text-slate-700">
-                      Student's Phone Number
+                      Student&apos;s Phone Number
                     </Label>
                     <div className="flex items-center rounded-md border border-slate-200 bg-white overflow-hidden h-10 px-3 gap-2">
                       <span className="text-xs font-semibold text-slate-400 shrink-0">+91</span>
@@ -604,7 +611,7 @@ export function StudentForm({ student, onClose, onSave }: StudentFormProps) {
                       Academic Session
                     </Label>
                     <Select
-                      value={formData.academicYear}
+                      value={effectiveAcademicYear}
                       onValueChange={(val) => handleInputChange('academicYear', val)}
                     >
                       <SelectTrigger id="academicYear" className="h-10 text-sm">

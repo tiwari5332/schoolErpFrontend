@@ -37,35 +37,47 @@ export function StudentReportCardModal({ student, grades, isOpen, onClose }: Stu
   const [selectedTemplateId, setSelectedTemplateId] = useState<string>('');
   const [isDownloading, setIsDownloading] = useState(false);
   const [isSendingEmail, setIsSendingEmail] = useState(false);
-  const [recipientEmail, setRecipientEmail] = useState('');
-  const [liveSubjects, setLiveSubjects] = useState<SubjectMarkRow[]>([]);
-  const [liveTotalPct, setLiveTotalPct] = useState<number | null>(null);
-  const [liveGrade, setLiveGrade] = useState<string | null>(null);
-  const [liveExamId, setLiveExamId] = useState<string | undefined>(undefined);
-  const [liveExamName, setLiveExamName] = useState<string>('Academic Evaluation');
+  const [customEmail, setCustomEmail] = useState<{ studentId: string; email: string } | null>(null);
+  const [liveReport, setLiveReport] = useState<{
+    studentId: string;
+    subjects: SubjectMarkRow[];
+    totalPct: number;
+    grade: string;
+    examId?: string;
+    examName: string;
+  } | null>(null);
   const [schoolName, setSchoolName] = useState<string>('Recognized K-12 Institution');
+
+  const defaultStudentEmail = student?.email || (student as any)?.guardians?.[0]?.email || '';
+  const recipientEmail = customEmail && customEmail.studentId === (student?.id || '') ? customEmail.email : defaultStudentEmail;
+  const setRecipientEmail = (email: string) => setCustomEmail({ studentId: student?.id || '', email });
+
+  const matchedLive = liveReport && liveReport.studentId === student?.id ? liveReport : null;
+  const liveSubjects = matchedLive ? matchedLive.subjects : (grades?.subjects || []);
+  const liveTotalPct = matchedLive ? matchedLive.totalPct : (grades?.total ?? null);
+  const liveGrade = matchedLive ? matchedLive.grade : (grades?.gradeLetter ?? null);
+  const liveExamId = matchedLive ? matchedLive.examId : grades?.examId;
+  const liveExamName = matchedLive ? matchedLive.examName : (grades?.examName || 'Academic Evaluation');
 
   useEffect(() => {
     if (!isOpen || !student?.id) return;
-    setRecipientEmail(student.email || (student as any)?.guardians?.[0]?.email || '');
-    setLiveSubjects(grades?.subjects || []);
-    setLiveTotalPct(grades?.total ?? null);
-    setLiveGrade(grades?.gradeLetter ?? null);
-    setLiveExamId(grades?.examId);
-    setLiveExamName(grades?.examName || 'Academic Evaluation');
+    let cancelled = false;
 
     documentTemplateService
       .getTemplates('REPORT_CARD')
       .then((list) => {
+        if (cancelled) return;
         setTemplates(list);
         const def = list.find((t) => t.isDefault) || list[0];
         if (def) setSelectedTemplateId(def.id);
       })
-      .catch(() => setTemplates([]));
+      .catch(() => {
+        if (!cancelled) setTemplates([]);
+      });
 
     import('@/store').then(({ useSchoolStore }) => {
       useSchoolStore.getState().fetchSchoolProfileOnce().then((s) => {
-        if (s?.name) setSchoolName(s.name);
+        if (!cancelled && s?.name) setSchoolName(s.name);
       }).catch(() => {});
     });
 
@@ -76,24 +88,29 @@ export function StudentReportCardModal({ student, grades, isOpen, onClose }: Stu
           params: grades?.examId ? { examId: grades.examId } : undefined,
         })
         .then((res) => {
+          if (cancelled) return;
           const d = res.data?.data || res.data;
           if (d && Array.isArray(d.subjects) && d.subjects.length > 0) {
-            setLiveSubjects(
-              d.subjects.map((sub: any) => ({
+            setLiveReport({
+              studentId: student.id,
+              subjects: d.subjects.map((sub: any) => ({
                 subjectName: sub.subjectName || 'Subject',
                 maxMarks: Number(sub.maxMarks || 100),
                 obtained: sub.isAbsent ? 0 : Number(sub.marks || 0),
                 grade: sub.isAbsent ? 'AB' : (sub.grade || '—'),
               })),
-            );
-            setLiveTotalPct(Number(d.percentage || 0));
-            setLiveGrade(d.grade || '—');
-            setLiveExamId(d.exam?.id || grades?.examId);
-            setLiveExamName(d.exam?.name || 'Official Examination');
+              totalPct: Number(d.percentage || 0),
+              grade: d.grade || '—',
+              examId: d.exam?.id || grades?.examId,
+              examName: d.exam?.name || 'Official Examination',
+            });
           }
         })
         .catch(() => {});
     }
+    return () => {
+      cancelled = true;
+    };
   }, [isOpen, student, grades]);
 
   if (!student || !isOpen) return null;

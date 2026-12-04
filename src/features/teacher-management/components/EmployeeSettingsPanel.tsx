@@ -178,7 +178,9 @@ export function EmployeeSettingsPanel() {
     try {
       const current = loadSavedStaffSettings();
       localStorage.setItem(STAFF_SETTINGS_STORAGE_KEY, JSON.stringify({ ...current, ...patch }));
-    } catch {}
+    } catch {
+      // Ignore storage write failures.
+    }
   };
 
   useEffect(() => {

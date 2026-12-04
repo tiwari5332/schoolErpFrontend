@@ -67,7 +67,23 @@ export function TwoFactorSecurityCard() {
   };
 
   useEffect(() => {
-    loadData();
+    let cancelled = false;
+    Promise.all([
+      authService.getTwoFactorStatus(),
+      authService.listRecoveryRequests().catch(() => ({ items: [] })),
+    ])
+      .then(([st, reqs]) => {
+        if (cancelled) return;
+        setStatus(st);
+        setRecoveryRequests(Array.isArray(reqs?.items) ? reqs.items : []);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const handleStartEnroll = async () => {
