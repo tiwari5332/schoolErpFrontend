@@ -7,10 +7,11 @@ import { Department, SetupSubject, GradeScale, WorkingDaysConfig, Classroom, Sch
 
 const EMPTY_ARRAY: any[] = [];
 
-export function useDepartmentsQuery() {
+export function useDepartmentsQuery(options?: { enabled?: boolean }) {
   const query = useQuery({
     queryKey: queryKeys.academic.departments(),
     staleTime: CACHE_TTL.REFERENCE_DATA,
+    enabled: options?.enabled ?? true,
     queryFn: async () => {
       const data = await academicService.getDepartments();
       useAcademicStore.getState().setReferenceData({ departments: data }, getCacheScopeKey());
@@ -26,10 +27,11 @@ export function useDepartmentsQuery() {
   };
 }
 
-export function useClassesQuery() {
+export function useClassesQuery(options?: { enabled?: boolean }) {
   const query = useQuery({
     queryKey: queryKeys.academic.classes(),
     staleTime: CACHE_TTL.REFERENCE_DATA,
+    enabled: options?.enabled ?? true,
     queryFn: async () => {
       const data = await academicService.getClasses();
       useAcademicStore.getState().setReferenceData({ classes: data }, getCacheScopeKey());
@@ -45,10 +47,11 @@ export function useClassesQuery() {
   };
 }
 
-export function useSubjectsQuery() {
+export function useSubjectsQuery(options?: { enabled?: boolean }) {
   const query = useQuery({
     queryKey: queryKeys.academic.subjects(),
     staleTime: CACHE_TTL.REFERENCE_DATA,
+    enabled: options?.enabled ?? true,
     queryFn: async () => {
       const data = await academicService.getSubjects();
       useAcademicStore.getState().setReferenceData({ subjects: data }, getCacheScopeKey());

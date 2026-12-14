@@ -1,4 +1,11 @@
 import httpClient from '../httpClient';
+import attendanceService, {
+  MarkStaffAttendancePayload,
+  MarkStaffAttendanceResponseDTO,
+  StaffAttendanceRecordDTO,
+  StaffAttendanceSheetDTO,
+  StaffMonthlyAttendanceDTO,
+} from './attendanceService';
 
 export interface SalaryStructure {
   basicPay: number;
@@ -58,6 +65,26 @@ export function parseSalaryGrade(raw?: string | null): SalaryStructure {
   return { ...DEFAULT_SALARY_STRUCTURE };
 }
 
+export type StaffLifecycleStatus = 'ACTIVE' | 'ON_LEAVE' | 'RESIGNED' | 'TERMINATED';
+
+export interface StaffAssignmentDTO {
+  classId: string;
+  sectionId: string;
+  subjectId: string;
+  className?: string;
+  sectionName?: string;
+  subjectName?: string;
+  isClassTeacher?: boolean;
+}
+
+export type {
+  StaffAttendanceRecordDTO,
+  StaffAttendanceSheetDTO,
+  StaffMonthlyAttendanceDTO,
+  MarkStaffAttendancePayload,
+  MarkStaffAttendanceResponseDTO,
+};
+
 export interface TeacherDTO {
   id: string;
   name: string;
@@ -71,12 +98,18 @@ export interface TeacherDTO {
   experience?: string;
   qualification?: string;
   status: 'Active' | 'On Leave' | 'Inactive';
+  rawStatus?: StaffLifecycleStatus;
   joinDate?: string;
   joiningDate?: string;
   salaryGrade?: string | null;
   address?: string;
   avatar?: string;
   roleId?: string;
+  roleKey?: string;
+  roleName?: string;
+  assignments?: StaffAssignmentDTO[];
+  leaveTemplate?: string | null;
+  leaveTemplateId?: string | null;
   [key: string]: any;
 }
 
@@ -96,8 +129,13 @@ export interface CreateTeacherPayload {
   joiningDate?: string;
   qualification?: string;
   roleId?: string;
+  roleKey?: string;
+  roleName?: string;
   createLogin?: boolean;
-  assignments?: Array<{ classId: string; sectionId: string; subjectId: string; isClassTeacher?: boolean }>;
+  payrollPin?: string | null;
+  clearPayrollPin?: boolean;
+  leaveTemplateId?: string | null;
+  assignments?: StaffAssignmentDTO[];
   [key: string]: any;
 }
 
@@ -392,8 +430,22 @@ function normalizeStatusToUi(status?: string): 'Active' | 'On Leave' | 'Inactive
 
 function normalizeTeacher(raw: any, index = 0): TeacherDTO {
   const fullName = raw?.fullName || raw?.name || [raw?.firstName, raw?.lastName].filter(Boolean).join(' ') || 'Staff Member';
-  const assignments = Array.isArray(raw?.assignments) ? raw.assignments : [];
+  const assignments: StaffAssignmentDTO[] = Array.isArray(raw?.assignments) ? raw.assignments : [];
   const subjectLabel = raw?.designation || 'Faculty';
+
+  const derivedClasses = assignments
+    .map((a) => {
+      if (a.className && a.sectionName) return `${a.className} - ${a.sectionName}`;
+      if (a.className) return a.className;
+      return a.classId;
+    })
+    .filter(Boolean);
+
+  const derivedSubjects = Array.from(
+    new Set(assignments.map((a) => a.subjectName).filter((s): s is string => Boolean(s))),
+  );
+
+  const rawStatus = String(raw?.status || 'ACTIVE').toUpperCase() as StaffLifecycleStatus;
 
   return {
     ...raw,
@@ -406,12 +458,22 @@ function normalizeTeacher(raw: any, index = 0): TeacherDTO {
     department: raw?.department || 'Academic',
     designation: subjectLabel,
     subject: subjectLabel,
-    subjects: Array.isArray(raw?.subjects) && raw.subjects.length > 0 ? raw.subjects : [subjectLabel],
-    classes: Array.isArray(raw?.classes) ? raw.classes : assignments.map((a: any) => a.classId).filter(Boolean),
+    subjects:
+      Array.isArray(raw?.subjects) && raw.subjects.length > 0
+        ? raw.subjects
+        : derivedSubjects.length > 0
+          ? derivedSubjects
+          : [subjectLabel],
+    classes:
+      Array.isArray(raw?.classes) && raw.classes.length > 0
+        ? raw.classes
+        : Array.from(new Set(derivedClasses)),
+    assignments,
     joiningDate: raw?.joiningDate || '',
     joinDate: raw?.joiningDate || '',
     salaryGrade: raw?.salaryGrade || null,
-    status: normalizeStatusToUi(raw?.status),
+    status: normalizeStatusToUi(rawStatus),
+    rawStatus,
     avatar: raw?.photoUrl || raw?.avatar || '',
   };
 }
@@ -458,15 +520,27 @@ export const teacherService = {
     const roleId = await resolveDefaultRoleId(teacher.roleId);
     const rawGender = String(teacher.gender || 'MALE').toUpperCase();
     const gender = rawGender === 'FEMALE' ? 'FEMALE' : rawGender === 'OTHER' ? 'OTHER' : 'MALE';
-    const rawPhone = String(teacher.phone || teacher.phoneNumber || teacher.loginMsisdn || '9999999999').replace(/\D/g, '').slice(-10) || '9999999999';
+    const rawPhone = String(teacher.phone || teacher.phoneNumber || teacher.loginMsisdn || '')
+      .replace(/\D/g, '')
+      .slice(-10);
+    if (rawPhone.length < 5) {
+      throw new Error('Valid phone number (at least 5 digits) is required.');
+    }
 
-    const payload = {
+    const cleanPin = typeof teacher.payrollPin === 'string' ? teacher.payrollPin.trim() : '';
+    if (cleanPin && !/^\d{4}$/.test(cleanPin)) {
+      throw new Error('Payroll PIN must be exactly 4 digits.');
+    }
+
+    const cleanEmail = teacher.email ? String(teacher.email).trim() : '';
+
+    const payload: Record<string, any> = {
       employeeCode: teacher.employeeCode || 'AUTO',
       firstName,
       lastName,
       gender,
       dob: toIsoDate(teacher.dob || teacher.dateOfBirth, '1990-01-01'),
-      email: teacher.email && String(teacher.email).includes('@') ? teacher.email : undefined,
+      email: cleanEmail && cleanEmail.includes('@') ? cleanEmail : undefined,
       phone: rawPhone,
       designation: teacher.designation || teacher.subject || 'Faculty Member',
       department: teacher.department || 'Academic',
@@ -474,7 +548,10 @@ export const teacherService = {
       qualification: teacher.qualification || undefined,
       salaryGrade: teacher.salaryGrade ?? undefined,
       roleId,
-      createLogin: Boolean(teacher.createLogin),
+      ...(teacher.roleKey ? { roleKey: teacher.roleKey } : roleId === 'rol_sys_teacher' ? { roleKey: 'TEACHER' } : {}),
+      ...(teacher.roleName ? { roleName: teacher.roleName } : {}),
+      createLogin: teacher.createLogin !== undefined ? Boolean(teacher.createLogin) : true,
+      ...(cleanPin ? { payrollPin: cleanPin } : {}),
       assignments: Array.isArray(teacher.assignments) ? teacher.assignments : [],
       ...pickExtendedFields(teacher),
     };
@@ -500,7 +577,7 @@ export const teacherService = {
     }
     if (updates.designation || updates.subject) payload.designation = updates.designation || updates.subject;
     if (updates.department) payload.department = updates.department;
-    if (updates.email && String(updates.email).includes('@')) payload.email = updates.email;
+    if (updates.email && String(updates.email).includes('@')) payload.email = String(updates.email).trim();
     if (updates.qualification !== undefined) payload.qualification = updates.qualification;
     if (updates.dob || updates.dateOfBirth) payload.dob = toIsoDate(updates.dob || updates.dateOfBirth);
     if (updates.joiningDate || updates.dateOfJoining) payload.joiningDate = toIsoDate(updates.joiningDate || updates.dateOfJoining);
@@ -513,15 +590,36 @@ export const teacherService = {
     if (rawPhone.length >= 5) payload.phone = rawPhone;
     if (updates.salaryGrade !== undefined) payload.salaryGrade = updates.salaryGrade;
     if (updates.roleId) payload.roleId = updates.roleId;
+    if (updates.roleKey) payload.roleKey = updates.roleKey;
+    if (updates.roleName) payload.roleName = updates.roleName;
+    if (updates.leaveTemplateId !== undefined) payload.leaveTemplateId = updates.leaveTemplateId || null;
     if (Array.isArray(updates.assignments)) payload.assignments = updates.assignments;
+
+    if ((updates as CreateTeacherPayload).clearPayrollPin) {
+      payload.payrollPin = '';
+    } else if (typeof updates.payrollPin === 'string' && updates.payrollPin.trim() !== '') {
+      const trimmedPin = updates.payrollPin.trim();
+      if (!/^\d{4}$/.test(trimmedPin)) {
+        throw new Error('Payroll PIN must be exactly 4 digits.');
+      }
+      payload.payrollPin = trimmedPin;
+    }
 
     const response = await httpClient.put<any>(`${API_ROUTES.STAFF}/${encodeURIComponent(id)}`, payload);
     const updated = response.data?.data || response.data;
     return normalizeTeacher(updated);
   },
 
-  async updateTeacherStatus(id: string, status: 'ACTIVE' | 'ON_LEAVE' | 'RESIGNED' | 'TERMINATED'): Promise<TeacherDTO> {
-    const response = await httpClient.patch<any>(`${API_ROUTES.STAFF}/${encodeURIComponent(id)}/status`, { status });
+  async updateTeacherStatus(
+    id: string,
+    status: StaffLifecycleStatus,
+    options?: { reason?: string; effectiveDate?: string },
+  ): Promise<TeacherDTO> {
+    const response = await httpClient.patch<any>(`${API_ROUTES.STAFF}/${encodeURIComponent(id)}/status`, {
+      status,
+      ...(options?.reason ? { reason: options.reason } : {}),
+      ...(options?.effectiveDate ? { effectiveDate: options.effectiveDate } : {}),
+    });
     const updated = response.data?.data || response.data;
     return normalizeTeacher(updated);
   },
@@ -550,9 +648,36 @@ export const teacherService = {
     await httpClient.post<any>(`${API_ROUTES.LEAVES}/${leaveId}/cancel`);
   },
 
-  async getPayrollRuns(params: { month?: string; staffId?: string; status?: string } = {}): Promise<PayrollRunDTO[]> {
-    const res = await httpClient.get<any>(`${API_ROUTES.STAFF}/payroll`, { params });
+  async getPayrollRuns(params: { month?: string; staffId?: string; status?: string; page?: number; pageSize?: number } = {}): Promise<PayrollRunDTO[]> {
+    const queryParams: Record<string, any> = {
+      pageSize: params.pageSize ?? 200,
+      ...(params.page ? { page: params.page } : {}),
+      ...(params.month ? { month: params.month } : {}),
+      ...(params.staffId ? { staffId: params.staffId } : {}),
+      ...(params.status && params.status !== 'ALL' ? { status: params.status } : {}),
+    };
+    const res = await httpClient.get<any>(`${API_ROUTES.STAFF}/payroll`, { params: queryParams });
     return res.data?.data?.items || res.data?.items || [];
+  },
+
+  async getStaffAttendance(
+    date: string,
+    signal?: AbortSignal,
+  ): Promise<StaffAttendanceSheetDTO> {
+    return attendanceService.getStaffAttendance(date, signal);
+  },
+
+  async markStaffAttendance(
+    payload: MarkStaffAttendancePayload,
+  ): Promise<MarkStaffAttendanceResponseDTO> {
+    return attendanceService.markStaffAttendance(payload);
+  },
+
+  async getStaffMonthlyAttendance(
+    month: string,
+    signal?: AbortSignal,
+  ): Promise<StaffMonthlyAttendanceDTO> {
+    return attendanceService.getStaffMonthly(month, signal);
   },
 
   async generatePayrollRun(payload: { month: string; staffId?: string; includeUnconfigured?: boolean; notes?: string }): Promise<{

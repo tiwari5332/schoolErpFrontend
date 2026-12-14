@@ -1,38 +1,30 @@
-import { Suspense } from "react";
-import { Outlet, Navigate, useLocation } from "react-router-dom";
+import { Suspense, useEffect } from "react";
+import { Outlet, Navigate } from "react-router-dom";
 import { SidebarProvider } from "../components/ui/sidebar";
 import { Sidebar } from "./components/Sidebar";
 import { DashboardHeader } from "./components/HeaderComponent";
 import { ToastContainer } from "../components/ui/Toast";
 import { getStoredAuthToken } from "../utils/authStorage";
+import useAppStore, { useSchoolStore } from "@/store";
+import { ROUTES } from "@/shared/constants/routes";
 import AuthPageSkelton from "@/components/Loaders/AuthPageSkelton";
 
-const menuItems = [
-  { id: 'overview', label: 'Dashboard' },
-  { id: 'students', label: 'Students' },
-  { id: 'teachers', label: 'Staff' },
-  { id: 'admins', label: 'Administrators' },
-];
-
-const getActiveMenuColor = () => {
-  return 'indigo';
-};
-
 export function AdminLayout() {
-  const { pathname } = useLocation();
-  const getActiveSection = () => {
-    if (pathname.includes('students')) return 'students';
-    if (pathname.includes('teachers')) return 'teachers';
-    if (pathname.includes('admins')) return 'admins';
-    return 'overview';
-  };
+  const storeToken = useAppStore((s) => s.token);
+  const mustChangePassword = useAppStore((s) => s.mustChangePassword);
+  const authToken = storeToken || getStoredAuthToken();
 
-  const activeSection = getActiveSection();
+  useEffect(() => {
+    if (!authToken) return;
+    useSchoolStore.getState().fetchMeOnce().catch(() => {});
+  }, [authToken]);
 
-  // Authentication check
-  const authToken = getStoredAuthToken();
   if (!authToken) {
-    return <Navigate to="/login" replace />;
+    return <Navigate to={ROUTES.LOGIN} replace />;
+  }
+
+  if (mustChangePassword) {
+    return <Navigate to={ROUTES.CHANGE_PASSWORD} replace />;
   }
 
   return (
@@ -41,11 +33,7 @@ export function AdminLayout() {
         <Sidebar />
 
         <div className="flex-1 flex flex-col overflow-hidden">
-          <DashboardHeader
-            activeSection={activeSection}
-            menuItems={menuItems}
-            getActiveMenuColor={getActiveMenuColor}
-          />
+          <DashboardHeader />
 
           <main className="flex-1 overflow-auto p-6">
             <Suspense fallback={<AuthPageSkelton />}>

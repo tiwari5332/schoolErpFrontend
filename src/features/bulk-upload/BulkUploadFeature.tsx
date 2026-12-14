@@ -53,7 +53,11 @@ interface UploadHistoryItem {
 export function BulkUploadFeature() {
   const [activeTab, setActiveTab] = useState<'wizard' | 'history'>('wizard');
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
-  const [selectedEntity, setSelectedEntity] = useState<string>('students');
+  const [selectedEntity, setSelectedEntity] = useState<string>(() => {
+    if (typeof window === 'undefined') return 'students';
+    const entityParam = new URLSearchParams(window.location.search).get('entity')?.trim().toLowerCase();
+    return entityParam && Object.prototype.hasOwnProperty.call(BULK_CONFIGS, entityParam) ? entityParam : 'students';
+  });
   const [file, setFile] = useState<File | null>(null);
   const [_isParsing, setIsParsing] = useState(false);
   const [parsedRows, setParsedRows] = useState<ParsedRow[]>([]);

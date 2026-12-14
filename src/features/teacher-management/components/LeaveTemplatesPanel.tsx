@@ -13,6 +13,7 @@ import { Teacher } from '../constants';
 import teacherService, { LeaveTemplateDTO, LeaveTemplateQuotaDTO } from '@/api/services/teacherService';
 import { queryKeys } from '@/api/queryKeys';
 import { toast } from '@/components/ui/Toast';
+import { usePermission } from '@/shared/hooks/usePermission';
 
 interface LeaveTemplatesPanelProps {
   teachers: Teacher[];
@@ -25,9 +26,16 @@ const DEFAULT_QUOTA_ROWS: LeaveTemplateQuotaDTO[] = [
 ];
 
 export function LeaveTemplatesPanel({ teachers }: LeaveTemplatesPanelProps) {
+  const { can, canAny } = usePermission();
+  const canListTemplates = canAny(['hr.settings.manage', 'leave.approve', 'staff.view']);
+  const canManageTemplates = can('hr.settings.manage');
+  const canAssignTemplates = canAny(['hr.settings.manage', 'staff.update']);
+
   const queryClient = useQueryClient();
   const [templates, setTemplates] = useState<LeaveTemplateDTO[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [hasLoaded, setHasLoaded] = useState(false);
+  const [manualLoading, setManualLoading] = useState(false);
+  const loading = canListTemplates && (manualLoading || !hasLoaded);
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editing, setEditing] = useState<LeaveTemplateDTO | null>(null);
@@ -50,15 +58,20 @@ export function LeaveTemplatesPanel({ teachers }: LeaveTemplatesPanelProps) {
   const [assigning, setAssigning] = useState(false);
 
   const loadTemplates = () => {
-    setLoading(true);
+    if (!canListTemplates) return;
+    setManualLoading(true);
     teacherService
       .getLeaveTemplates()
       .then((list) => setTemplates(Array.isArray(list) ? list : []))
       .catch(() => setTemplates([]))
-      .finally(() => setLoading(false));
+      .finally(() => {
+        setHasLoaded(true);
+        setManualLoading(false);
+      });
   };
 
   useEffect(() => {
+    if (!canListTemplates) return;
     let cancelled = false;
     teacherService
       .getLeaveTemplates()
@@ -69,12 +82,12 @@ export function LeaveTemplatesPanel({ teachers }: LeaveTemplatesPanelProps) {
         if (!cancelled) setTemplates([]);
       })
       .finally(() => {
-        if (!cancelled) setLoading(false);
+        if (!cancelled) setHasLoaded(true);
       });
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [canListTemplates]);
 
   const openNew = () => {
     setEditing(null);
@@ -180,10 +193,12 @@ export function LeaveTemplatesPanel({ teachers }: LeaveTemplatesPanelProps) {
             Configure annual Casual/Sick/Earned quotas per staff category and automatically convert quota excess into LOP during payroll
           </p>
         </div>
-        <Button onClick={openNew} size="sm" className="gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs">
-          <Plus className="h-4 w-4" />
-          Create Leave Template
-        </Button>
+        {canManageTemplates && (
+          <Button onClick={openNew} size="sm" className="gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs">
+            <Plus className="h-4 w-4" />
+            Create Leave Template
+          </Button>
+        )}
       </div>
 
       {loading ? (
@@ -233,30 +248,38 @@ export function LeaveTemplatesPanel({ teachers }: LeaveTemplatesPanelProps) {
                     <span className="font-medium text-indigo-700">{assignedCount} staff assigned</span>
                   </div>
 
-                  <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => {
-                        setAssigningTemplate(tpl);
-                        setSelectedStaffIds([]);
-                      }}
-                      className="h-7 text-xs gap-1 text-indigo-600 border-indigo-200 hover:bg-indigo-50"
-                    >
-                      <Users className="h-3.5 w-3.5" /> Assign Staff
-                    </Button>
-                    <Button variant="outline" size="sm" onClick={() => openEdit(tpl)} className="h-7 text-xs gap-1">
-                      <Edit2 className="h-3.5 w-3.5" /> Edit
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => void handleDelete(tpl.id)}
-                      className="h-7 text-xs text-rose-600 hover:bg-rose-50 gap-1"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </Button>
-                  </div>
+                  {(canAssignTemplates || canManageTemplates) && (
+                    <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+                      {canAssignTemplates && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => {
+                            setAssigningTemplate(tpl);
+                            setSelectedStaffIds([]);
+                          }}
+                          className="h-7 text-xs gap-1 text-indigo-600 border-indigo-200 hover:bg-indigo-50"
+                        >
+                          <Users className="h-3.5 w-3.5" /> Assign Staff
+                        </Button>
+                      )}
+                      {canManageTemplates && (
+                        <>
+                          <Button variant="outline" size="sm" onClick={() => openEdit(tpl)} className="h-7 text-xs gap-1">
+                            <Edit2 className="h-3.5 w-3.5" /> Edit
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => void handleDelete(tpl.id)}
+                            className="h-7 text-xs text-rose-600 hover:bg-rose-50 gap-1"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </Button>
+                        </>
+                      )}
+                    </div>
+                  )}
                 </CardContent>
               </Card>
             );

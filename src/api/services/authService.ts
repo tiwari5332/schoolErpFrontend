@@ -1,4 +1,5 @@
 import httpClient from '../httpClient';
+import { getStoredRefreshToken } from '../../utils/authStorage';
 
 /**
  * Login DTOs
@@ -25,11 +26,20 @@ export interface UserAdminInfo {
   adminName?: string;
   email?: string;
   emailAddress?: string;
+  phone?: string;
   msisdn?: string;
   mobileNo?: string;
   role?: string;
+  roleId?: string;
+  roleKey?: string;
+  roleName?: string;
+  tenantId?: string;
   schoolId?: string;
   schoolName?: string;
+  linkedStaffId?: string | null;
+  linkedStudentIds?: string[];
+  isPlatformOwner?: boolean;
+  permissions?: string[];
   [key: string]: any;
 }
 
@@ -39,20 +49,35 @@ export interface LoginResponse {
   message?: string;
   token?: string;
   accessToken?: string;
+  refreshToken?: string;
   authToken?: string;
   user?: UserAdminInfo;
+  tenant?: Record<string, any> | null;
+  permissions?: string[];
+  mustChangePassword?: boolean;
+  passwordChangeDeadline?: string | null;
+  tempPasswordHoursRemaining?: number | null;
   result?: {
     token?: string;
     accessToken?: string;
+    refreshToken?: string;
     authToken?: string;
     user?: UserAdminInfo;
+    permissions?: string[];
+    mustChangePassword?: boolean;
     [key: string]: any;
   } | any;
   data?: {
     token?: string;
     accessToken?: string;
+    refreshToken?: string;
     authToken?: string;
     user?: UserAdminInfo;
+    tenant?: Record<string, any> | null;
+    permissions?: string[];
+    mustChangePassword?: boolean;
+    passwordChangeDeadline?: string | null;
+    tempPasswordHoursRemaining?: number | null;
     [key: string]: any;
   };
   [key: string]: any;
@@ -383,9 +408,38 @@ export const authService = {
     return res.data?.data || res.data;
   },
 
+  async getMe(signal?: AbortSignal): Promise<{
+    user: UserAdminInfo;
+    tenant?: Record<string, any> | null;
+    permissions: string[];
+    activeSession?: Record<string, any> | null;
+    serverDate?: string;
+    serverDateTime?: string;
+  }> {
+    const res = await httpClient.get<any>('/auth/me', { signal });
+    const data = res.data?.data || res.data || {};
+    return {
+      user: data.user || {},
+      tenant: data.tenant || null,
+      permissions: Array.isArray(data.permissions) ? data.permissions : [],
+      activeSession: data.activeSession || null,
+      serverDate: data.serverDate,
+      serverDateTime: data.serverDateTime,
+    };
+  },
+
+  async changePassword(payload: {
+    currentPassword: string;
+    newPassword: string;
+  }): Promise<{ message: string }> {
+    const res = await httpClient.post<any>('/auth/change-password', payload);
+    return res.data?.data || res.data || { message: 'Password changed' };
+  },
+
   async logout(refreshToken?: string): Promise<void> {
+    const tokenToRevoke = refreshToken || getStoredRefreshToken() || undefined;
     try {
-      await httpClient.post('/auth/logout', refreshToken ? { refreshToken } : {});
+      await httpClient.post('/auth/logout', tokenToRevoke ? { refreshToken: tokenToRevoke } : {});
     } catch {
       // Best-effort revocation; client session still clears cleanly.
     }

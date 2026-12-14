@@ -3,25 +3,27 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { BookOpen, CheckCircle, GraduationCap, User, Calendar, Award, Mail, Phone, MapPin, CreditCard, KeyRound } from "lucide-react";
+import { BookOpen, CheckCircle, GraduationCap, User, Calendar, Award, Mail, Phone, MapPin, CreditCard, KeyRound, UserCog } from "lucide-react";
 import { Teacher } from '../../constants';
 import { StaffIdCardModal } from '../StaffIdCardModal';
 import { StaffResetPasswordModal } from '../StaffResetPasswordModal';
-import { useAppStore } from '@/store';
+import { StaffLifecycleStatusModal } from '../StaffLifecycleStatusModal';
+import { usePermission } from '@/shared/hooks/usePermission';
 
 interface TeacherDetailHeaderProps {
   teacher: Teacher;
   onClose: () => void;
+  onStatusUpdated?: (updated: Teacher) => void;
 }
 
-export function TeacherDetailHeader({ teacher, onClose }: TeacherDetailHeaderProps) {
+export function TeacherDetailHeader({ teacher, onClose, onStatusUpdated }: TeacherDetailHeaderProps) {
   const [showIdCard, setShowIdCard] = useState(false);
   const [showResetPassword, setShowResetPassword] = useState(false);
-  const currentUser = useAppStore((s) => s.user);
-  const roleKey = String(currentUser?.roleKey || currentUser?.role || '').toUpperCase();
-  const isSchoolAdmin =
-    Boolean(currentUser?.isPlatformOwner) ||
-    ['PLATFORM_OWNER', 'SUPER_ADMIN', 'ADMIN', 'SCHOOL_ADMIN'].includes(roleKey);
+  const [showStatusModal, setShowStatusModal] = useState(false);
+  const { can } = usePermission();
+  const canResetPassword = can('users.manage');
+  const canEditStaff = can('staff.update');
+  const canViewIdCard = can('staff.view');
   const teacherName = teacher?.name || (teacher as any)?.fullName || 'Teacher';
   const initials = teacherName
     .split(' ')
@@ -31,7 +33,15 @@ export function TeacherDetailHeader({ teacher, onClose }: TeacherDetailHeaderPro
     .toUpperCase() || 'T';
 
   const department = teacher?.department || 'General';
-  const status = teacher?.status || 'Active';
+  const rawStatus = String((teacher as any)?.rawStatus || teacher?.status || 'ACTIVE').toUpperCase();
+  const status =
+    rawStatus === 'RESIGNED'
+      ? 'Resigned'
+      : rawStatus === 'TERMINATED'
+        ? 'Terminated'
+        : rawStatus === 'ON_LEAVE'
+          ? 'On Leave'
+          : teacher?.status || 'Active';
   const expYears = (teacher as any)?.experienceYears ?? teacher?.experience;
   const experience = expYears !== undefined && expYears !== null && expYears !== '' ? `${expYears} yrs exp` : 'N/A';
   const qualification = teacher?.qualification || 'N/A';
@@ -97,8 +107,18 @@ export function TeacherDetailHeader({ teacher, onClose }: TeacherDetailHeaderPro
               </div>
             </div>
           </div>
-          <div className="flex items-center gap-2 self-start">
-            {isSchoolAdmin && (
+          <div className="flex items-center gap-2 self-start flex-wrap justify-end">
+            {canEditStaff && (
+              <Button
+                variant="outline"
+                onClick={() => setShowStatusModal(true)}
+                className="gap-1.5 border-purple-200 text-purple-700 hover:bg-purple-50"
+              >
+                <UserCog className="h-4 w-4" />
+                Lifecycle Status
+              </Button>
+            )}
+            {canResetPassword && (
               <Button
                 variant="outline"
                 onClick={() => setShowResetPassword(true)}
@@ -108,14 +128,16 @@ export function TeacherDetailHeader({ teacher, onClose }: TeacherDetailHeaderPro
                 Reset Password
               </Button>
             )}
-            <Button
-              variant="outline"
-              onClick={() => setShowIdCard(true)}
-              className="gap-1.5 border-emerald-200 text-emerald-700 hover:bg-emerald-50"
-            >
-              <CreditCard className="h-4 w-4" />
-              ID Card
-            </Button>
+            {canViewIdCard && (
+              <Button
+                variant="outline"
+                onClick={() => setShowIdCard(true)}
+                className="gap-1.5 border-emerald-200 text-emerald-700 hover:bg-emerald-50"
+              >
+                <CreditCard className="h-4 w-4" />
+                ID Card
+              </Button>
+            )}
             <Button variant="outline" onClick={onClose}>
               Close
             </Button>
@@ -158,6 +180,12 @@ export function TeacherDetailHeader({ teacher, onClose }: TeacherDetailHeaderPro
         open={showResetPassword}
         onOpenChange={setShowResetPassword}
         staff={teacher}
+      />
+      <StaffLifecycleStatusModal
+        open={showStatusModal}
+        onOpenChange={setShowStatusModal}
+        staff={teacher}
+        onUpdated={(upd) => onStatusUpdated?.(upd as any)}
       />
     </Card>
   );

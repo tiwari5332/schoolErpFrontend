@@ -7,6 +7,8 @@ import { EduTrioLogoSimple } from '@/components/EduTrioLogo';
 import documentTemplateService, { DocumentTemplateDTO } from '@/api/services/documentTemplateService';
 import { toast } from '@/components/ui/Toast';
 import { Teacher } from '../constants';
+import { hasPermission } from '@/shared/utils/permissions';
+import { useAppStore, useSchoolStore } from '@/store';
 
 interface StaffIdCardModalProps {
   teacher: Teacher | null;
@@ -15,7 +17,10 @@ interface StaffIdCardModalProps {
 }
 
 export function StaffIdCardModal({ teacher, isOpen, onClose }: StaffIdCardModalProps) {
-  const [schoolName, setSchoolName] = useState('School Administration');
+  const authSchoolName = useAppStore((s) => s.user?.schoolName);
+  const cachedSchoolName = useSchoolStore((s) => s.profile?.name);
+  const [loadedSchoolName, setLoadedSchoolName] = useState<string | null>(null);
+  const schoolName = loadedSchoolName || cachedSchoolName || authSchoolName || 'School Administration';
   const [templates, setTemplates] = useState<DocumentTemplateDTO[]>([]);
   const [selectedTemplateId, setSelectedTemplateId] = useState<string>('');
   const [isDownloading, setIsDownloading] = useState(false);
@@ -27,11 +32,17 @@ export function StaffIdCardModal({ teacher, isOpen, onClose }: StaffIdCardModalP
   useEffect(() => {
     if (!isOpen) return;
     let cancelled = false;
-    import('@/store').then(({ useSchoolStore }) => {
-      useSchoolStore.getState().fetchSchoolProfileOnce().then((s) => {
-        if (!cancelled && s?.name) setSchoolName(s.name);
-      }).catch(() => {});
-    });
+    const { user, permissions } = useAppStore.getState();
+
+    if (hasPermission(user, permissions, 'settings.manage')) {
+      useSchoolStore
+        .getState()
+        .fetchSchoolProfileOnce()
+        .then((s) => {
+          if (!cancelled && s?.name) setLoadedSchoolName(s.name);
+        })
+        .catch(() => {});
+    }
 
     documentTemplateService
       .getTemplates('ID_CARD')

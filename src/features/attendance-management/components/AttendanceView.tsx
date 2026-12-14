@@ -1,532 +1,947 @@
-import React, { useState, useMemo, useEffect, useCallback } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip } from 'recharts';
 import {
-  Users,
-  UserCheck,
-  UserX,
-  Clock,
-  HelpCircle,
-  TrendingUp,
-  Calendar as CalendarIcon,
-  Search,
-  ArrowRight,
-  ChevronLeft,
-  Save,
-  RefreshCw,
-  GraduationCap,
-  CheckCircle2,
-  Loader2,
-} from 'lucide-react';
-import httpClient from '@/api/httpClient';
-import { useClassesQuery } from '@/api/queries/useAcademicQuery';
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { toast } from '@/components/ui/Toast';
+import useAppStore from '@/store';
+import { usePermission } from '@/shared/hooks/usePermission';
+import { useClassesQuery } from '@/api/queries/useAcademicQuery';
+import { queryKeys } from '@/api/queryKeys';
+import { CACHE_TTL } from '@/api/queryClient';
+import attendanceService, {
+  NotifyParentsMode,
+} from '@/api/services/attendanceService';
+import {
+  useMarkStaffAttendanceMutation,
+  useMarkStudentAttendanceMutation,
+  useMyStaffAttendanceQuery,
+  useNotifyLowAttendanceMutation,
+  useStaffAttendanceQuery,
+  useStaffMonthlyAttendanceQuery,
+  useStaffSelfCheckInMutation,
+  useStudentAttendanceQuery,
+  useStudentAttendanceSummaryQuery,
+  useStudentLowAttendanceQuery,
+  useStudentMonthlyAttendanceQuery,
+} from '@/api/queries/useAttendanceQueries';
+import {
+  ArrowRight,
+  BarChart3,
+  Calendar as CalendarIcon,
+  CalendarDays,
+  ClipboardCheck,
+  GraduationCap,
+  Lock,
+  RefreshCw,
+  ShieldAlert,
+  Users,
+} from 'lucide-react';
+import type {
+  AttendanceTab,
+  AttendanceTarget,
+  StaffDailyRowState,
+  StudentDailyExceptionRow,
+  UiAttStatus,
+} from '../types';
+import {
+  captureCurrentBrowserPosition,
+  computeAttendanceStats,
+  getTodayIsoDate,
+  mapStaffRecordsToRows,
+  mapStudentRecordsToRows,
+  resolveAttendanceTab,
+  resolveAttendanceTarget,
+  uiStaffStatusToApi,
+  uiStudentStatusToApi,
+} from '../utils/attendanceHelpers';
+import { AttendanceOverviewTab } from './AttendanceOverviewTab';
+import { DailyRollCallTab } from './DailyRollCallTab';
+import { MonthlyRegisterTab } from './MonthlyRegisterTab';
+import { AlertsWatchlistTab } from './AlertsWatchlistTab';
 
-type UiAttStatus = 'Present' | 'Absent' | 'Late' | 'Half Day' | 'Leave' | 'Not Marked';
-
-interface StudentAttendanceRecord {
-  id: string;
-  studentId: string;
-  name: string;
-  rollNo: string;
-  status: UiAttStatus;
-  remark?: string | null;
-  markedAt?: string | null;
+interface StudentDraftState {
+  scopeKey: string;
+  edits: Record<string, { status?: UiAttStatus; remark?: string }>;
 }
 
-interface StaffAttendanceRecord {
-  id: string;
-  staffId: string;
-  name: string;
-  department: string;
-  designation: string;
-  empCode: string;
-  status: UiAttStatus;
-  checkIn?: string | null;
-  checkOut?: string | null;
-}
-
-function apiStudentStatusToUi(status?: string, isMarked?: boolean): UiAttStatus {
-  if (!isMarked && !status) return 'Not Marked';
-  switch (String(status || '').toUpperCase()) {
-    case 'PRESENT':
-      return 'Present';
-    case 'ABSENT':
-      return 'Absent';
-    case 'LATE':
-      return 'Late';
-    case 'HALF_DAY':
-      return 'Half Day';
-    default:
-      return isMarked ? 'Present' : 'Not Marked';
-  }
-}
-
-function uiStudentStatusToApi(status: UiAttStatus): 'PRESENT' | 'ABSENT' | 'LATE' | 'HALF_DAY' {
-  switch (status) {
-    case 'Absent':
-      return 'ABSENT';
-    case 'Late':
-      return 'LATE';
-    case 'Half Day':
-    case 'Leave':
-      return 'HALF_DAY';
-    default:
-      return 'PRESENT';
-  }
-}
-
-function apiStaffStatusToUi(status?: string): UiAttStatus {
-  switch (String(status || '').toUpperCase()) {
-    case 'PRESENT':
-      return 'Present';
-    case 'ABSENT':
-      return 'Absent';
-    case 'HALF_DAY':
-      return 'Half Day';
-    case 'ON_LEAVE':
-      return 'Leave';
-    default:
-      return 'Not Marked';
-  }
-}
-
-function uiStaffStatusToApi(status: UiAttStatus): 'PRESENT' | 'ABSENT' | 'HALF_DAY' | 'ON_LEAVE' {
-  switch (status) {
-    case 'Absent':
-      return 'ABSENT';
-    case 'Half Day':
-      return 'HALF_DAY';
-    case 'Leave':
-      return 'ON_LEAVE';
-    default:
-      return 'PRESENT';
-  }
+interface StaffDraftState {
+  dateKey: string;
+  edits: Record<
+    string,
+    Partial<Pick<StaffDailyRowState, 'status' | 'checkIn' | 'checkOut' | 'remark'>>
+  >;
 }
 
 export function AttendanceView() {
-  const [attendanceTarget, setAttendanceTarget] = useState<'students' | 'staff'>('students');
-  const [activeTab, setActiveTab] = useState<'dashboard' | 'attendance' | 'late'>('dashboard');
-  const [selectedDate, setSelectedDate] = useState(() => new Date().toISOString().split('T')[0]);
-  const [rawSelectedClassId, setSelectedClassId] = useState<string>('');
-  const [rawSelectedSectionId, setSelectedSectionId] = useState<string>('');
+  const queryClient = useQueryClient();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const { can, canAny } = usePermission();
+  const user = useAppStore((s) => s.user);
+
+  const canViewStudents = canAny(['attendance.student.view', 'attendance.student.mark']);
+  const canMarkStudents = can('attendance.student.mark');
+  const canViewStaff = canAny(['attendance.staff.view', 'attendance.staff.mark']);
+  const canMarkStaff = can('attendance.staff.mark');
+
+  const todayIso = useMemo(() => getTodayIsoDate(), []);
+
+  // Derive URL deep-link parameters cleanly
+  const attendanceTarget: AttendanceTarget = resolveAttendanceTarget(
+    canViewStudents,
+    canViewStaff,
+    searchParams.get('target'),
+  );
+  const activeTab: AttendanceTab = resolveAttendanceTab(searchParams.get('tab'));
+
+  const urlDate = searchParams.get('date');
+  const selectedDate =
+    urlDate && /^\d{4}-\d{2}-\d{2}$/.test(urlDate) ? urlDate : todayIso;
+
+  const urlMonth = searchParams.get('month');
+  const selectedMonth =
+    urlMonth && /^\d{4}-\d{2}$/.test(urlMonth) ? urlMonth : selectedDate.slice(0, 7);
+
+  const rawClassId = searchParams.get('classId') || '';
+  const rawSectionId = searchParams.get('sectionId') || '';
+
+  const updateUrlParams = useCallback(
+    (patch: Record<string, string | null | undefined>) => {
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          for (const [k, v] of Object.entries(patch)) {
+            if (v === null || v === undefined || v === '') {
+              next.delete(k);
+            } else {
+              next.set(k, v);
+            }
+          }
+          return next;
+        },
+        { replace: true },
+      );
+    },
+    [setSearchParams],
+  );
+
+  // Local UI state
   const [selectedDepartment, setSelectedDepartment] = useState<string>('all');
-  const [searchTerm, setSearchTerm] = useState('');
+  const [searchTerm, setSearchTerm] = useState<string>('');
 
-  const { classes } = useClassesQuery();
+  const [notifyParentsMode, setNotifyParentsMode] =
+    useState<NotifyParentsMode>('EXCEPTIONS');
+  const [notifyTeachers, setNotifyTeachers] = useState<boolean>(true);
+  const [notifyStaff, setNotifyStaff] = useState<boolean>(true);
 
-  const selectedClassId = rawSelectedClassId || classes[0]?.id || '';
+  const [exceptionScope, setExceptionScope] = useState<'section' | 'all'>('section');
+  const [watchlistThreshold, setWatchlistThreshold] = useState<number>(75);
+  const [watchlistClassId, setWatchlistClassId] = useState<string>('all');
+  const [watchlistSectionId, setWatchlistSectionId] = useState<string>('all');
+  const [watchlistMonth, setWatchlistMonth] = useState<string>('');
+  const [watchlistPage, setWatchlistPage] = useState<number>(1);
+  const [isPunching, setIsPunching] = useState<boolean>(false);
+
+  const isMountedRef = useRef(true);
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
+  // Classes reference data (never fetched if user lacks student attendance view/mark perms)
+  const { classes } = useClassesQuery({
+    enabled: canViewStudents && attendanceTarget === 'students',
+  });
+
+  const selectedClassId = useMemo(() => {
+    if (rawClassId && classes.some((c) => c.id === rawClassId)) {
+      return rawClassId;
+    }
+    return classes[0]?.id || '';
+  }, [classes, rawClassId]);
 
   const activeClassObj = useMemo(
     () => classes.find((c) => c.id === selectedClassId),
-    [classes, selectedClassId]
+    [classes, selectedClassId],
   );
 
   const selectedSectionId = useMemo(() => {
     const secs = activeClassObj?.sections || [];
     if (secs.length === 0) return '';
-    return secs.some((s) => s.id === rawSelectedSectionId) ? rawSelectedSectionId : secs[0].id;
-  }, [activeClassObj, rawSelectedSectionId]);
+    return secs.some((s: any) => s.id === rawSectionId) ? rawSectionId : secs[0].id;
+  }, [activeClassObj, rawSectionId]);
 
-  const [studentRecords, setStudentRecords] = useState<StudentAttendanceRecord[]>([]);
-  const [isStudentSheetMarked, setIsStudentSheetMarked] = useState(false);
-  const [staffRecords, setStaffRecords] = useState<StaffAttendanceRecord[]>([]);
-  const [summaryItems, setSummaryItems] = useState<any[]>([]);
-  const [isLoading, setIsLoading] = useState(false);
-  const [isSaving, setIsSaving] = useState(false);
+  const activeSectionObj = useMemo(
+    () => (activeClassObj?.sections || []).find((s: any) => s.id === selectedSectionId),
+    [activeClassObj, selectedSectionId],
+  );
 
-  const loadStudentAttendance = useCallback(async (signal?: AbortSignal) => {
-    if (!selectedClassId || !selectedSectionId || !selectedDate) return;
-    try {
-      setIsLoading(true);
-      const res = await httpClient.get<any>('/api/attendance/students', {
-        params: { classId: selectedClassId, sectionId: selectedSectionId, date: selectedDate },
-        signal,
-      });
-      if (signal?.aborted) return;
-      const data = res.data?.data || res.data;
-      const marked = Boolean(data?.isMarked);
-      setIsStudentSheetMarked(marked);
-      const rows = Array.isArray(data?.records) ? data.records : [];
-      setStudentRecords(
-        rows.map((r: any) => ({
+  const activeClassLabel = useMemo(() => {
+    if (!activeClassObj) return '';
+    const cName = activeClassObj.name || activeClassObj.grade || '';
+    const sName = activeSectionObj?.name || '';
+    return sName ? `${cName} — ${sName}` : cName;
+  }, [activeClassObj, activeSectionObj]);
+
+  // Queries — strictly gated by RBAC + active target + active tab
+  const studentSummaryQuery = useStudentAttendanceSummaryQuery(selectedDate, {
+    enabled:
+      canViewStudents &&
+      attendanceTarget === 'students' &&
+      (activeTab === 'dashboard' || activeTab === 'attendance' || activeTab === 'alerts'),
+  });
+
+  const studentSheetQuery = useStudentAttendanceQuery(
+    {
+      classId: selectedClassId,
+      sectionId: selectedSectionId,
+      date: selectedDate,
+    },
+    {
+      enabled:
+        canViewStudents &&
+        attendanceTarget === 'students' &&
+        (activeTab === 'dashboard' || activeTab === 'attendance' || activeTab === 'alerts'),
+    },
+  );
+
+  const studentMonthlyQuery = useStudentMonthlyAttendanceQuery(
+    {
+      classId: selectedClassId,
+      sectionId: selectedSectionId,
+      month: selectedMonth,
+    },
+    {
+      enabled:
+        canViewStudents &&
+        attendanceTarget === 'students' &&
+        activeTab === 'monthly',
+    },
+  );
+
+  const lowAttendanceQuery = useStudentLowAttendanceQuery(
+    {
+      threshold: activeTab === 'dashboard' ? 75 : watchlistThreshold,
+      classId: activeTab === 'alerts' && watchlistClassId !== 'all' ? watchlistClassId : undefined,
+      sectionId:
+        activeTab === 'alerts' && watchlistClassId !== 'all' && watchlistSectionId !== 'all'
+          ? watchlistSectionId
+          : undefined,
+      month: activeTab === 'alerts' && watchlistMonth ? watchlistMonth : undefined,
+      page: activeTab === 'alerts' ? watchlistPage : 1,
+      pageSize: activeTab === 'alerts' ? 50 : 1,
+    },
+    {
+      enabled:
+        canViewStudents &&
+        attendanceTarget === 'students' &&
+        (activeTab === 'dashboard' || activeTab === 'alerts'),
+    },
+  );
+
+  const staffSheetQuery = useStaffAttendanceQuery(selectedDate, {
+    enabled:
+      canViewStaff &&
+      attendanceTarget === 'staff' &&
+      (activeTab === 'dashboard' || activeTab === 'attendance' || activeTab === 'alerts'),
+  });
+
+  const staffMonthlyQuery = useStaffMonthlyAttendanceQuery(selectedMonth, {
+    enabled:
+      canViewStaff &&
+      attendanceTarget === 'staff' &&
+      activeTab === 'monthly',
+  });
+
+  const myStaffQuery = useMyStaffAttendanceQuery(selectedMonth, {
+    enabled:
+      canViewStaff &&
+      attendanceTarget === 'staff' &&
+      (activeTab === 'dashboard' || activeTab === 'attendance'),
+  });
+
+  // All-sections daily exceptions query (Tab 4 Students when scope === 'all')
+  const markedSummarySections = useMemo(
+    () => (studentSummaryQuery.data?.classes || []).filter((c) => c.isMarked),
+    [studentSummaryQuery.data],
+  );
+
+  const allSectionExceptionsQuery = useQuery({
+    queryKey: queryKeys.attendance.list({
+      kind: 'allSectionExceptions',
+      date: selectedDate,
+      sectionKeys: markedSummarySections.map((s) => `${s.classId}:${s.sectionId}`),
+    }),
+    staleTime: CACHE_TTL.VOLATILE_DATA,
+    enabled:
+      canViewStudents &&
+      attendanceTarget === 'students' &&
+      activeTab === 'alerts' &&
+      exceptionScope === 'all' &&
+      markedSummarySections.length > 0,
+    queryFn: async ({ signal }): Promise<StudentDailyExceptionRow[]> => {
+      const sheets = await Promise.all(
+        markedSummarySections.map(async (sec) => {
+          const sheet = await attendanceService.getStudentAttendance(
+            { classId: sec.classId, sectionId: sec.sectionId, date: selectedDate },
+            signal,
+          );
+          return { sec, sheet };
+        }),
+      );
+      const out: StudentDailyExceptionRow[] = [];
+      for (const { sec, sheet } of sheets) {
+        if (!sheet.isMarked) continue;
+        for (const r of sheet.records) {
+          if (r.status === 'ABSENT' || r.status === 'LATE' || r.status === 'HALF_DAY') {
+            out.push({
+              id: r.studentId,
+              studentId: r.studentId,
+              rollNo: r.rollNo,
+              name: r.name,
+              classId: sec.classId,
+              sectionId: sec.sectionId,
+              className: sec.className,
+              sectionName: sec.sectionName,
+              status:
+                r.status === 'ABSENT'
+                  ? 'Absent'
+                  : r.status === 'LATE'
+                    ? 'Late'
+                    : 'Half Day',
+              remark: r.remark || '',
+              markedAt: r.markedAt,
+            });
+          }
+        }
+      }
+      return out;
+    },
+  });
+
+  // Draft overlays (no useEffect setState needed!)
+  const studentScopeKey = `${selectedClassId}:${selectedSectionId}:${selectedDate}`;
+  const [studentDraft, setStudentDraft] = useState<StudentDraftState>({
+    scopeKey: '',
+    edits: {},
+  });
+
+  const [staffDraft, setStaffDraft] = useState<StaffDraftState>({
+    dateKey: '',
+    edits: {},
+  });
+
+  const baseStudentRows = useMemo(
+    () =>
+      mapStudentRecordsToRows(
+        studentSheetQuery.data?.records || [],
+        Boolean(studentSheetQuery.data?.isMarked),
+      ),
+    [studentSheetQuery.data],
+  );
+
+  const studentRows = useMemo(() => {
+    const activeEdits =
+      studentDraft.scopeKey === studentScopeKey ? studentDraft.edits : {};
+    return baseStudentRows.map((row) => {
+      const patch = activeEdits[row.studentId];
+      if (!patch) return row;
+      return {
+        ...row,
+        status: patch.status ?? row.status,
+        remark: patch.remark ?? row.remark,
+      };
+    });
+  }, [baseStudentRows, studentDraft, studentScopeKey]);
+
+  const isStudentDirty =
+    studentDraft.scopeKey === studentScopeKey &&
+    Object.keys(studentDraft.edits).length > 0;
+
+  const baseStaffRows = useMemo(
+    () =>
+      mapStaffRecordsToRows(
+        staffSheetQuery.data?.records || [],
+        Boolean(staffSheetQuery.data?.isMarked),
+      ),
+    [staffSheetQuery.data],
+  );
+
+  const staffRows = useMemo(() => {
+    const activeEdits = staffDraft.dateKey === selectedDate ? staffDraft.edits : {};
+    return baseStaffRows.map((row) => {
+      const patch = activeEdits[row.staffId];
+      if (!patch) return row;
+      return {
+        ...row,
+        status: patch.status ?? row.status,
+        checkIn: patch.checkIn ?? row.checkIn,
+        checkOut: patch.checkOut ?? row.checkOut,
+        remark: patch.remark ?? row.remark,
+      };
+    });
+  }, [baseStaffRows, staffDraft, selectedDate]);
+
+  const isStaffDirty =
+    staffDraft.dateKey === selectedDate && Object.keys(staffDraft.edits).length > 0;
+
+  const departments = useMemo(() => {
+    const set = new Set<string>();
+    for (const r of baseStaffRows) {
+      if (r.department) set.add(r.department);
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [baseStaffRows]);
+
+  const stats = useMemo(
+    () =>
+      computeAttendanceStats(
+        attendanceTarget,
+        attendanceTarget === 'students' ? studentRows : staffRows,
+      ),
+    [attendanceTarget, studentRows, staffRows],
+  );
+
+  const activeSectionSummary = useMemo(
+    () =>
+      (studentSummaryQuery.data?.classes || []).find(
+        (c) => c.classId === selectedClassId && c.sectionId === selectedSectionId,
+      ),
+    [studentSummaryQuery.data, selectedClassId, selectedSectionId],
+  );
+
+  // Daily exceptions for Tab 4
+  const selectedSectionStudentExceptions = useMemo<StudentDailyExceptionRow[]>(
+    () =>
+      studentRows
+        .filter((r) => r.status === 'Absent' || r.status === 'Late' || r.status === 'Half Day')
+        .map((r) => ({
           id: r.studentId,
           studentId: r.studentId,
-          name: r.name || 'Student',
-          rollNo: r.rollNo || '',
-          status: marked ? apiStudentStatusToUi(r.status, true) : 'Not Marked',
+          rollNo: r.rollNo,
+          name: r.name,
+          classId: selectedClassId,
+          sectionId: selectedSectionId,
+          className: activeClassObj?.name || activeClassObj?.grade || '',
+          sectionName: activeSectionObj?.name || '',
+          status: r.status,
           remark: r.remark,
           markedAt: r.markedAt,
-        }))
-      );
-    } catch {
-      if (!signal?.aborted) setStudentRecords([]);
-    } finally {
-      if (!signal?.aborted) setIsLoading(false);
-    }
-  }, [selectedClassId, selectedSectionId, selectedDate]);
+        })),
+    [studentRows, selectedClassId, selectedSectionId, activeClassObj, activeSectionObj],
+  );
 
-  const loadSummary = useCallback(async (signal?: AbortSignal) => {
-    if (!selectedDate) return;
-    try {
-      const res = await httpClient.get<any>('/api/attendance/students/summary', {
-        params: { date: selectedDate },
-        signal,
+  const studentExceptions =
+    exceptionScope === 'all'
+      ? allSectionExceptionsQuery.data || []
+      : selectedSectionStudentExceptions;
+
+  const staffExceptions = useMemo(
+    () =>
+      staffRows.filter(
+        (r) => r.status === 'Absent' || r.status === 'Half Day' || r.status === 'Leave',
+      ),
+    [staffRows],
+  );
+
+  const alertsBadgeCount =
+    attendanceTarget === 'students'
+      ? studentExceptions.length + (lowAttendanceQuery.data?.totalAtRisk ?? 0)
+      : staffExceptions.length;
+
+  // Mutations
+  const markStudentMutation = useMarkStudentAttendanceMutation();
+  const markStaffMutation = useMarkStaffAttendanceMutation();
+  const selfCheckInMutation = useStaffSelfCheckInMutation();
+  const notifyLowAttMutation = useNotifyLowAttendanceMutation();
+
+  // Handlers
+  const handleStudentStatusChange = useCallback(
+    (studentId: string, status: UiAttStatus) => {
+      if (!canMarkStudents) return;
+      setStudentDraft((prev) => {
+        const currentEdits = prev.scopeKey === studentScopeKey ? prev.edits : {};
+        return {
+          scopeKey: studentScopeKey,
+          edits: {
+            ...currentEdits,
+            [studentId]: {
+              ...(currentEdits[studentId] || {}),
+              status,
+            },
+          },
+        };
       });
-      if (signal?.aborted) return;
-      const data = res.data?.data || res.data;
-      setSummaryItems(Array.isArray(data?.items) ? data.items : []);
-    } catch {
-      if (!signal?.aborted) setSummaryItems([]);
-    }
-  }, [selectedDate]);
+    },
+    [canMarkStudents, studentScopeKey],
+  );
 
-  const loadStaffAttendance = useCallback(async (signal?: AbortSignal) => {
-    if (!selectedDate) return;
-    try {
-      setIsLoading(true);
-      const res = await httpClient.get<any>('/api/attendance/staff', {
-        params: { date: selectedDate },
-        signal,
+  const handleStudentRemarkChange = useCallback(
+    (studentId: string, remark: string) => {
+      if (!canMarkStudents) return;
+      setStudentDraft((prev) => {
+        const currentEdits = prev.scopeKey === studentScopeKey ? prev.edits : {};
+        return {
+          scopeKey: studentScopeKey,
+          edits: {
+            ...currentEdits,
+            [studentId]: {
+              ...(currentEdits[studentId] || {}),
+              remark,
+            },
+          },
+        };
       });
-      if (signal?.aborted) return;
-      const data = res.data?.data || res.data;
-      const rows = Array.isArray(data?.records) ? data.records : [];
-      setStaffRecords(
-        rows.map((r: any) => ({
-          id: r.staffId,
-          staffId: r.staffId,
-          name: r.name || 'Staff',
-          department: r.department || 'Academic',
-          designation: r.designation || 'Faculty',
-          empCode: r.employeeCode || r.staffId,
-          status: r.status ? apiStaffStatusToUi(r.status) : 'Not Marked',
-          checkIn: r.checkIn || null,
-          checkOut: r.checkOut || null,
-        }))
-      );
-    } catch {
-      if (!signal?.aborted) setStaffRecords([]);
-    } finally {
-      if (!signal?.aborted) setIsLoading(false);
-    }
-  }, [selectedDate]);
+    },
+    [canMarkStudents, studentScopeKey],
+  );
 
-  useEffect(() => {
-    if (!selectedDate) return;
-    const controller = new AbortController();
-    Promise.all([
-      httpClient.get<any>('/api/attendance/students/summary', { params: { date: selectedDate }, signal: controller.signal }).catch(() => null),
-      selectedClassId && selectedSectionId
-        ? httpClient.get<any>('/api/attendance/students', { params: { classId: selectedClassId, sectionId: selectedSectionId, date: selectedDate }, signal: controller.signal }).catch(() => null)
-        : Promise.resolve(null),
-      httpClient.get<any>('/api/attendance/staff', { params: { date: selectedDate }, signal: controller.signal }).catch(() => null),
-    ]).then(([sumRes, stuRes, stfRes]) => {
-      if (controller.signal.aborted) return;
-      if (sumRes) {
-        const sData = sumRes.data?.data || sumRes.data;
-        setSummaryItems(Array.isArray(sData?.items) ? sData.items : []);
-      }
-      if (stuRes) {
-        const data = stuRes.data?.data || stuRes.data;
-        const marked = Boolean(data?.isMarked);
-        setIsStudentSheetMarked(marked);
-        const rows = Array.isArray(data?.records) ? data.records : [];
-        setStudentRecords(
-          rows.map((r: any) => ({
-            id: r.studentId,
-            studentId: r.studentId,
-            name: r.name || 'Student',
-            rollNo: r.rollNo || '',
-            status: marked ? apiStudentStatusToUi(r.status, true) : 'Not Marked',
-            remark: r.remark,
-            markedAt: r.markedAt,
-          }))
-        );
-      }
-      if (stfRes) {
-        const data = stfRes.data?.data || stfRes.data;
-        const rows = Array.isArray(data?.records) ? data.records : [];
-        setStaffRecords(
-          rows.map((r: any) => ({
-            id: r.staffId,
-            staffId: r.staffId,
-            name: r.name || 'Staff',
-            department: r.department || 'Academic',
-            designation: r.designation || 'Faculty',
-            empCode: r.employeeCode || r.staffId,
-            status: r.status ? apiStaffStatusToUi(r.status) : 'Not Marked',
-            checkIn: r.checkIn || null,
-            checkOut: r.checkOut || null,
-          }))
-        );
-      }
-    });
-    return () => controller.abort();
-  }, [selectedClassId, selectedSectionId, selectedDate]);
+  const handleStaffRowChange = useCallback(
+    (
+      staffId: string,
+      patch: Partial<Pick<StaffDailyRowState, 'status' | 'checkIn' | 'checkOut' | 'remark'>>,
+    ) => {
+      if (!canMarkStaff) return;
+      setStaffDraft((prev) => {
+        const currentEdits = prev.dateKey === selectedDate ? prev.edits : {};
+        return {
+          dateKey: selectedDate,
+          edits: {
+            ...currentEdits,
+            [staffId]: {
+              ...(currentEdits[staffId] || {}),
+              ...patch,
+            },
+          },
+        };
+      });
+    },
+    [canMarkStaff, selectedDate],
+  );
 
-  const handleStudentStatusChange = (id: string, newStatus: UiAttStatus) => {
-    setStudentRecords((prev) =>
-      prev.map((st) => (st.id === id ? { ...st, status: newStatus } : st))
-    );
-  };
-
-  const handleStaffStatusChange = (id: string, newStatus: UiAttStatus) => {
-    setStaffRecords((prev) =>
-      prev.map((st) => (st.id === id ? { ...st, status: newStatus } : st))
-    );
-  };
-
-  const handleMarkAll = (status: 'Present' | 'Absent') => {
-    if (attendanceTarget === 'students') {
-      setStudentRecords((prev) => prev.map((st) => ({ ...st, status })));
-    } else {
-      setStaffRecords((prev) => prev.map((st) => ({ ...st, status })));
-    }
-  };
-
-  const handleSaveAttendance = async () => {
-    try {
-      setIsSaving(true);
+  const handleMarkAll = useCallback(
+    (status: 'Present' | 'Absent') => {
       if (attendanceTarget === 'students') {
+        if (!canMarkStudents) return;
+        setStudentDraft((prev) => {
+          const nextEdits = { ...(prev.scopeKey === studentScopeKey ? prev.edits : {}) };
+          for (const row of baseStudentRows) {
+            nextEdits[row.studentId] = {
+              ...(nextEdits[row.studentId] || {}),
+              status,
+            };
+          }
+          return { scopeKey: studentScopeKey, edits: nextEdits };
+        });
+      } else {
+        if (!canMarkStaff) return;
+        setStaffDraft((prev) => {
+          const nextEdits = { ...(prev.dateKey === selectedDate ? prev.edits : {}) };
+          for (const row of baseStaffRows) {
+            if (selectedDepartment !== 'all' && row.department !== selectedDepartment) {
+              continue;
+            }
+            nextEdits[row.staffId] = {
+              ...(nextEdits[row.staffId] || {}),
+              status,
+            };
+          }
+          return { dateKey: selectedDate, edits: nextEdits };
+        });
+      }
+    },
+    [
+      attendanceTarget,
+      canMarkStudents,
+      canMarkStaff,
+      studentScopeKey,
+      baseStudentRows,
+      selectedDate,
+      baseStaffRows,
+      selectedDepartment,
+    ],
+  );
+
+  const handleSaveAttendance = useCallback(
+    async (convertUnmarkedToPresent: boolean) => {
+      if (attendanceTarget === 'students') {
+        if (!canMarkStudents) return;
         if (!selectedClassId || !selectedSectionId) {
           toast.error('Please select both Class and Section.');
           return;
         }
-        await httpClient.post('/api/attendance/students', {
-          classId: selectedClassId,
-          sectionId: selectedSectionId,
-          date: selectedDate,
-          records: studentRecords.map((r) => ({
-            studentId: r.studentId,
-            status: uiStudentStatusToApi(r.status === 'Not Marked' ? 'Present' : r.status),
-            remark: r.remark || null,
-          })),
-          notifyParentsOfAbsent: true,
-        });
-        toast.success('Student attendance saved to database!');
-        await loadStudentAttendance();
-        await loadSummary();
-      } else {
-        await httpClient.post('/api/attendance/staff', {
-          date: selectedDate,
-          records: staffRecords.map((r) => ({
-            staffId: r.staffId,
-            status: uiStaffStatusToApi(r.status === 'Not Marked' ? 'Present' : r.status),
-            checkIn: r.checkIn || undefined,
-            checkOut: r.checkOut || undefined,
-          })),
-        });
-        toast.success('Staff attendance saved to database!');
-        await loadStaffAttendance();
+        const rowsToSave = convertUnmarkedToPresent
+          ? studentRows
+          : studentRows.filter((r) => r.status !== 'Not Marked');
+        if (rowsToSave.length === 0) {
+          toast.warning('Please mark at least one student before saving.');
+          return;
+        }
+        try {
+          const res = await markStudentMutation.mutateAsync({
+            classId: selectedClassId,
+            sectionId: selectedSectionId,
+            date: selectedDate,
+            notifyParentsMode,
+            notifyParentsOfAbsent: notifyParentsMode !== 'NONE',
+            notifyTeachers,
+            records: rowsToSave.map((r) => ({
+              studentId: r.studentId,
+              status: uiStudentStatusToApi(
+                r.status === 'Not Marked' ? 'Present' : r.status,
+              ),
+              remark: r.remark.trim() || null,
+            })),
+          });
+          if (!isMountedRef.current) return;
+          setStudentDraft({ scopeKey: '', edits: {} });
+          toast.success(
+            `Student attendance saved (${res.present} Present, ${res.absent} Absent, ${res.late} Late, ${res.halfDay} Half-Day). ${res.notified} parent(s) & ${res.teachersNotified} teacher(s) notified.`,
+          );
+        } catch (err: any) {
+          if (isMountedRef.current) {
+            toast.error(err?.message || 'Failed to save student attendance.');
+          }
+        }
+        return;
       }
-    } catch (e: any) {
-      toast.error(e?.message || 'Failed to save attendance.');
-    } finally {
-      setIsSaving(false);
-    }
-  };
 
-  const handleSelfCheckIn = async (action: 'CHECK_IN' | 'CHECK_OUT') => {
-    try {
-      const res = await httpClient.post<any>('/api/attendance/staff/check-in', { action });
-      const data = res.data?.data || res.data;
-      toast.success(`${action === 'CHECK_IN' ? 'Checked in' : 'Checked out'} at ${data?.time || ''}`);
-      loadStaffAttendance();
-    } catch (e: any) {
-      toast.error(e?.message || 'Check-in action failed (requires linked staff profile).');
-    }
-  };
-
-  const filteredStudents = useMemo(() => {
-    const q = searchTerm.toLowerCase();
-    return studentRecords.filter(
-      (rec) =>
-        rec.name.toLowerCase().includes(q) ||
-        rec.rollNo.toLowerCase().includes(q)
-    );
-  }, [studentRecords, searchTerm]);
-
-  const departments = useMemo(
-    () => Array.from(new Set(staffRecords.map((r) => r.department).filter(Boolean))),
-    [staffRecords]
+      if (!canMarkStaff) return;
+      const staffToSave = convertUnmarkedToPresent
+        ? staffRows
+        : staffRows.filter((r) => r.status !== 'Not Marked');
+      if (staffToSave.length === 0) {
+        toast.warning('Please mark at least one staff member before saving.');
+        return;
+      }
+      try {
+        const res = await markStaffMutation.mutateAsync({
+          date: selectedDate,
+          notifyStaff,
+          records: staffToSave.map((r) => ({
+            staffId: r.staffId,
+            status: uiStaffStatusToApi(
+              r.status === 'Not Marked' ? 'Present' : r.status,
+            ),
+            checkIn: r.checkIn.trim() || null,
+            checkOut: r.checkOut.trim() || null,
+            remark: r.remark.trim() || null,
+            ...(r.source ? { source: r.source } : {}),
+          })),
+        });
+        if (!isMountedRef.current) return;
+        setStaffDraft({ dateKey: '', edits: {} });
+        toast.success(
+          `Staff attendance saved (${res.present} Present, ${res.absent} Absent, ${res.leave} Leave/Half-Day). ${res.notified} staff notified.`,
+        );
+      } catch (err: any) {
+        if (isMountedRef.current) {
+          toast.error(err?.message || 'Failed to save staff attendance.');
+        }
+      }
+    },
+    [
+      attendanceTarget,
+      canMarkStudents,
+      canMarkStaff,
+      selectedClassId,
+      selectedSectionId,
+      selectedDate,
+      notifyParentsMode,
+      notifyTeachers,
+      notifyStaff,
+      studentRows,
+      staffRows,
+      markStudentMutation,
+      markStaffMutation,
+    ],
   );
 
-  const filteredStaff = useMemo(() => {
-    const q = searchTerm.toLowerCase();
-    return staffRecords.filter((rec) => {
-      const matchDept = selectedDepartment === 'all' || rec.department === selectedDepartment;
-      const matchSearch =
-        rec.name.toLowerCase().includes(q) ||
-        rec.empCode.toLowerCase().includes(q) ||
-        rec.designation.toLowerCase().includes(q);
-      return matchDept && matchSearch;
-    });
-  }, [staffRecords, selectedDepartment, searchTerm]);
+  const handleSelfPunch = useCallback(
+    async (action: 'CHECK_IN' | 'CHECK_OUT') => {
+      if (!canMarkStaff) return;
+      const geofence = myStaffQuery.data?.campusGeofence;
+      const geofenceConfigured =
+        geofence?.lat !== null &&
+        geofence?.lat !== undefined &&
+        geofence?.lng !== null &&
+        geofence?.lng !== undefined;
 
-  const stats = useMemo(() => {
-    const records = attendanceTarget === 'students' ? studentRecords : staffRecords;
-    const total = records.length;
-    const present = records.filter((r) => r.status === 'Present').length;
-    const absent = records.filter((r) => r.status === 'Absent').length;
-    const leave = records.filter((r) => r.status === 'Leave' || r.status === 'Late' || r.status === 'Half Day').length;
-    const notMarked = records.filter((r) => r.status === 'Not Marked').length;
-    const rate = total > 0 ? Math.round(((present + leave) / total) * 100) : 0;
+      setIsPunching(true);
+      try {
+        let coords: { lat: number; lng: number } | undefined;
+        if (geofenceConfigured) {
+          coords = await captureCurrentBrowserPosition();
+        }
+        const res = await selfCheckInMutation.mutateAsync({
+          action,
+          ...(coords ? { lat: coords.lat, lng: coords.lng } : {}),
+          mode: coords ? 'Web GPS' : 'WEB',
+        });
+        if (!isMountedRef.current) return;
+        const punchTime = action === 'CHECK_IN' ? res.checkIn : res.checkOut;
+        toast.success(
+          `${action === 'CHECK_IN' ? 'Checked in' : 'Checked out'}${
+            punchTime ? ` at ${punchTime}` : ''
+          }${res.mode ? ` (${res.mode})` : ''}`,
+        );
+      } catch (err: any) {
+        if (isMountedRef.current) {
+          toast.error(err?.message || 'Self check-in/out failed.');
+        }
+      } finally {
+        if (isMountedRef.current) {
+          setIsPunching(false);
+        }
+      }
+    },
+    [canMarkStaff, myStaffQuery.data, selfCheckInMutation],
+  );
 
-    return {
-      total,
-      present,
-      absent,
-      leave,
-      notMarked,
-      rate,
-      presentPct: total > 0 ? ((present / total) * 100).toFixed(1) : '0.0',
-      absentPct: total > 0 ? ((absent / total) * 100).toFixed(1) : '0.0',
-      leavePct: total > 0 ? ((leave / total) * 100).toFixed(1) : '0.0',
-      notMarkedPct: total > 0 ? ((notMarked / total) * 100).toFixed(1) : '0.0',
-    };
-  }, [attendanceTarget, studentRecords, staffRecords]);
+  const handleSendLowAttendanceAlert = useCallback(
+    async (payload: {
+      studentIds: string[];
+      threshold: number;
+      customMessage?: string;
+      notifyParents: boolean;
+      notifyClassTeacher: boolean;
+    }) => {
+      try {
+        const res = await notifyLowAttMutation.mutateAsync(payload);
+        if (!isMountedRef.current) return;
+        toast.success(
+          `Alert dispatched for ${res.studentsCount} student(s): ${res.parentsNotified} parent(s) and ${res.teachersNotified} class teacher(s) notified.`,
+        );
+      } catch (err: any) {
+        if (isMountedRef.current) {
+          toast.error(err?.message || 'Failed to send low-attendance notifications.');
+        }
+      }
+    },
+    [notifyLowAttMutation],
+  );
 
-  const pieData = [
-    { name: 'Present', value: stats.present, color: '#3b82f6' },
-    { name: 'Absent', value: stats.absent, color: '#ef4444' },
-    { name: 'Late / Leave', value: stats.leave, color: '#38bdf8' },
-    { name: 'Not Marked', value: stats.notMarked, color: '#f97316' },
-  ];
+  const handleRefresh = useCallback(() => {
+    void queryClient.invalidateQueries({ queryKey: queryKeys.attendance.all });
+  }, [queryClient]);
 
-  const lateOrAbsentRows = useMemo(() => {
-    if (attendanceTarget === 'students') {
-      return studentRecords.filter((r) => r.status === 'Late' || r.status === 'Absent');
-    }
-    return staffRecords.filter((r) => r.status === 'Absent' || r.status === 'Leave' || r.status === 'Half Day');
-  }, [attendanceTarget, studentRecords, staffRecords]);
+  if (!canViewStudents && !canViewStaff) {
+    return (
+      <Card className="border border-slate-200 shadow-sm rounded-2xl bg-white p-10 text-center space-y-3">
+        <div className="mx-auto h-12 w-12 rounded-2xl bg-slate-100 text-slate-500 flex items-center justify-center">
+          <Lock className="h-6 w-6" />
+        </div>
+        <h2 className="text-base font-bold text-slate-800">Attendance Access Restricted</h2>
+        <p className="text-xs text-slate-500 max-w-md mx-auto">
+          Your role does not include student or staff attendance permissions. Contact your school administrator if you need access.
+        </p>
+      </Card>
+    );
+  }
+
+  const isHoliday =
+    attendanceTarget === 'students'
+      ? Boolean(studentSheetQuery.data?.isHoliday ?? studentSummaryQuery.data?.isHoliday)
+      : Boolean(staffSheetQuery.data?.isHoliday);
+
+  const isDailyLoading =
+    attendanceTarget === 'students'
+      ? studentSheetQuery.isLoading || studentSummaryQuery.isLoading
+      : staffSheetQuery.isLoading;
+
+  const isMonthlyLoading =
+    attendanceTarget === 'students'
+      ? studentMonthlyQuery.isLoading
+      : staffMonthlyQuery.isLoading;
+
+  const schoolInfo = {
+    name: String(user?.schoolName || 'School Administration'),
+    slug: user?.schoolSlug ? String(user.schoolSlug) : undefined,
+  };
+  const generatedBy = String(user?.name || 'Administrator');
 
   return (
     <div className="space-y-6 pb-12">
+      {/* Page Header + Target Switcher */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-slate-800">Attendance Management</h1>
           <p className="text-sm text-slate-500 mt-1">
-            Live daily roll call & staff check-in register for{' '}
+            Unified daily roll call, monthly registers &amp; chronic alerts for{' '}
             <span className="font-semibold text-slate-700">
               {attendanceTarget === 'students' ? 'Students' : 'Staff Members'}
             </span>
           </p>
         </div>
 
-        <div className="bg-slate-100 p-1.5 rounded-2xl flex items-center gap-1.5 border border-slate-200/80 shadow-inner self-start md:self-auto">
-          <button
-            onClick={() => setAttendanceTarget('students')}
-            className={`px-5 py-2.5 rounded-xl text-xs font-bold transition-all flex items-center gap-2 ${
-              attendanceTarget === 'students'
-                ? 'bg-white text-indigo-600 shadow-md'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <GraduationCap className="h-4 w-4" /> Students Attendance
-          </button>
-          <button
-            onClick={() => setAttendanceTarget('staff')}
-            className={`px-5 py-2.5 rounded-xl text-xs font-bold transition-all flex items-center gap-2 ${
-              attendanceTarget === 'staff'
-                ? 'bg-white text-emerald-600 shadow-md'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <Users className="h-4 w-4" /> Staff Attendance
-          </button>
-        </div>
+        {(canViewStudents || canViewStaff) && (
+          <div className="bg-slate-100 p-1.5 rounded-2xl flex items-center gap-1.5 border border-slate-200/80 shadow-inner self-start md:self-auto">
+            {canViewStudents && (
+              <button
+                type="button"
+                onClick={() => updateUrlParams({ target: 'students' })}
+                className={`px-5 py-2.5 rounded-xl text-xs font-bold transition-all flex items-center gap-2 ${
+                  attendanceTarget === 'students'
+                    ? 'bg-white text-indigo-600 shadow-md'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <GraduationCap className="h-4 w-4" /> Students Attendance
+              </button>
+            )}
+            {canViewStaff && (
+              <button
+                type="button"
+                onClick={() => updateUrlParams({ target: 'staff' })}
+                className={`px-5 py-2.5 rounded-xl text-xs font-bold transition-all flex items-center gap-2 ${
+                  attendanceTarget === 'staff'
+                    ? 'bg-white text-emerald-600 shadow-md'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <Users className="h-4 w-4" /> Staff Attendance
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
-      <div className="border-b border-slate-200 flex items-center justify-between">
-        <nav className="-mb-px flex space-x-8">
+      {/* 4-Tab Navigation */}
+      <div className="border-b border-slate-200 overflow-x-auto">
+        <nav className="-mb-px flex space-x-6 min-w-max">
           <button
-            onClick={() => setActiveTab('dashboard')}
-            className={`py-3 px-1 border-b-2 font-medium text-sm transition-colors ${
+            type="button"
+            onClick={() => updateUrlParams({ tab: 'dashboard' })}
+            className={`py-3 px-1 border-b-2 font-medium text-sm transition-colors flex items-center gap-2 ${
               activeTab === 'dashboard'
                 ? 'border-indigo-600 text-indigo-600'
                 : 'border-transparent text-slate-500 hover:text-slate-700'
             }`}
           >
-            Dashboard & Summary
+            <BarChart3 className="h-4 w-4" /> Overview Dashboard
           </button>
+
           <button
-            onClick={() => setActiveTab('attendance')}
-            className={`py-3 px-1 border-b-2 font-medium text-sm transition-colors ${
+            type="button"
+            onClick={() => updateUrlParams({ tab: 'attendance' })}
+            className={`py-3 px-1 border-b-2 font-medium text-sm transition-colors flex items-center gap-2 ${
               activeTab === 'attendance'
                 ? 'border-indigo-600 text-indigo-600'
                 : 'border-transparent text-slate-500 hover:text-slate-700'
             }`}
           >
-            {attendanceTarget === 'students' ? 'Mark Student Attendance' : 'Mark Staff Attendance'}
+            <ClipboardCheck className="h-4 w-4" /> Daily Roll Call
           </button>
+
           <button
-            onClick={() => setActiveTab('late')}
-            className={`py-3 px-1 border-b-2 font-medium text-sm transition-colors ${
-              activeTab === 'late'
+            type="button"
+            onClick={() => updateUrlParams({ tab: 'monthly' })}
+            className={`py-3 px-1 border-b-2 font-medium text-sm transition-colors flex items-center gap-2 ${
+              activeTab === 'monthly'
                 ? 'border-indigo-600 text-indigo-600'
                 : 'border-transparent text-slate-500 hover:text-slate-700'
             }`}
           >
-            Absentees & Late ({lateOrAbsentRows.length})
+            <CalendarDays className="h-4 w-4" /> Monthly Register
+          </button>
+
+          <button
+            type="button"
+            onClick={() => updateUrlParams({ tab: 'alerts' })}
+            className={`py-3 px-1 border-b-2 font-medium text-sm transition-colors flex items-center gap-2 ${
+              activeTab === 'alerts'
+                ? 'border-indigo-600 text-indigo-600'
+                : 'border-transparent text-slate-500 hover:text-slate-700'
+            }`}
+          >
+            <ShieldAlert className="h-4 w-4" />
+            Absentees &amp; Alerts ({alertsBadgeCount})
           </button>
         </nav>
-
-        {attendanceTarget === 'staff' && (
-          <div className="flex items-center gap-2 pb-2">
-            <Button size="sm" variant="outline" onClick={() => handleSelfCheckIn('CHECK_IN')} className="h-8 text-xs">
-              Self Check-In
-            </Button>
-            <Button size="sm" variant="outline" onClick={() => handleSelfCheckIn('CHECK_OUT')} className="h-8 text-xs">
-              Self Check-Out
-            </Button>
-          </div>
-        )}
       </div>
 
-      {/* Filters Bar */}
+      {/* Shared Context Filters Bar (Overview, Daily Roll Call, Monthly Class/Section, Daily Exceptions Date) */}
       <Card className="border border-slate-200/80 shadow-sm bg-white rounded-2xl">
         <CardContent className="p-4 grid grid-cols-1 md:grid-cols-4 gap-4 items-end">
-          <div className="space-y-1">
-            <label className="text-xs font-medium text-slate-600 flex items-center gap-1.5">
-              <CalendarIcon className="h-3.5 w-3.5 text-slate-400" /> Date
-            </label>
-            <Input
-              type="date"
-              value={selectedDate}
-              onChange={(e) => setSelectedDate(e.target.value)}
-              className="rounded-xl border-slate-200 h-10 text-sm"
-            />
-          </div>
+          {activeTab !== 'monthly' ? (
+            <div className="space-y-1">
+              <label className="text-xs font-medium text-slate-600 flex items-center gap-1.5">
+                <CalendarIcon className="h-3.5 w-3.5 text-slate-400" /> Date
+              </label>
+              <Input
+                type="date"
+                value={selectedDate}
+                onChange={(e) =>
+                  updateUrlParams({
+                    date: e.target.value,
+                    month: e.target.value ? e.target.value.slice(0, 7) : undefined,
+                  })
+                }
+                className="rounded-xl border-slate-200 h-10 text-sm"
+              />
+            </div>
+          ) : (
+            <div className="space-y-1">
+              <label className="text-xs font-medium text-slate-600 flex items-center gap-1.5">
+                <CalendarDays className="h-3.5 w-3.5 text-slate-400" /> Active Month
+              </label>
+              <Input
+                type="month"
+                value={selectedMonth}
+                onChange={(e) => updateUrlParams({ month: e.target.value })}
+                className="rounded-xl border-slate-200 h-10 text-sm"
+              />
+            </div>
+          )}
 
           {attendanceTarget === 'students' ? (
             <>
               <div className="space-y-1">
                 <label className="text-xs font-medium text-slate-600">Class</label>
-                <Select value={selectedClassId} onValueChange={setSelectedClassId}>
+                <Select
+                  value={selectedClassId}
+                  onValueChange={(val) => {
+                    const cls = classes.find((c) => c.id === val);
+                    const firstSec = cls?.sections?.[0]?.id || '';
+                    updateUrlParams({ classId: val, sectionId: firstSec });
+                  }}
+                >
                   <SelectTrigger className="rounded-xl border-slate-200 h-10 text-sm">
                     <SelectValue placeholder="Select class" />
                   </SelectTrigger>
                   <SelectContent>
                     {classes.map((c) => (
-                      <SelectItem key={c.id} value={c.id}>{c.name || c.grade}</SelectItem>
+                      <SelectItem key={c.id} value={c.id}>
+                        {c.name || c.grade}
+                      </SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
               </div>
               <div className="space-y-1">
                 <label className="text-xs font-medium text-slate-600">Section</label>
-                <Select value={selectedSectionId} onValueChange={setSelectedSectionId}>
+                <Select
+                  value={selectedSectionId}
+                  onValueChange={(val) => updateUrlParams({ sectionId: val })}
+                >
                   <SelectTrigger className="rounded-xl border-slate-200 h-10 text-sm">
                     <SelectValue placeholder="Select section" />
                   </SelectTrigger>
                   <SelectContent>
-                    {(activeClassObj?.sections || []).map((s) => (
-                      <SelectItem key={s.id} value={s.id}>Section {s.name}</SelectItem>
+                    {(activeClassObj?.sections || []).map((s: any) => (
+                      <SelectItem key={s.id} value={s.id}>
+                        Section {s.name}
+                      </SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
@@ -534,7 +949,7 @@ export function AttendanceView() {
             </>
           ) : (
             <div className="space-y-1 md:col-span-2">
-              <label className="text-xs font-medium text-slate-600">Department</label>
+              <label className="text-xs font-medium text-slate-600">Department Filter</label>
               <Select value={selectedDepartment} onValueChange={setSelectedDepartment}>
                 <SelectTrigger className="rounded-xl border-slate-200 h-10 text-sm">
                   <SelectValue placeholder="All Departments" />
@@ -542,7 +957,9 @@ export function AttendanceView() {
                 <SelectContent>
                   <SelectItem value="all">All Departments</SelectItem>
                   {departments.map((d) => (
-                    <SelectItem key={d} value={d}>{d}</SelectItem>
+                    <SelectItem key={d} value={d}>
+                      {d}
+                    </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
@@ -551,15 +968,17 @@ export function AttendanceView() {
 
           <div className="flex items-center gap-2">
             <Button
+              type="button"
               variant="outline"
-              onClick={() => (attendanceTarget === 'students' ? loadStudentAttendance() : loadStaffAttendance())}
+              onClick={handleRefresh}
               className="rounded-xl h-10 gap-1.5 text-xs flex-1"
             >
               <RefreshCw className="h-3.5 w-3.5" /> Refresh
             </Button>
             {activeTab === 'dashboard' && (
               <Button
-                onClick={() => setActiveTab('attendance')}
+                type="button"
+                onClick={() => updateUrlParams({ tab: 'attendance' })}
                 className="rounded-xl h-10 gap-1.5 text-xs bg-indigo-600 hover:bg-indigo-700 text-white flex-1"
               >
                 Mark Register <ArrowRight className="h-3.5 w-3.5" />
@@ -569,286 +988,157 @@ export function AttendanceView() {
         </CardContent>
       </Card>
 
+      {/* Active Tab View */}
       {activeTab === 'dashboard' && (
-        <div className="space-y-6">
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <Card className="border border-slate-200/80 shadow-sm rounded-2xl bg-white p-6">
-              <h3 className="text-base font-semibold text-slate-800 mb-2">
-                {attendanceTarget === 'students'
-                  ? `${activeClassObj?.name || 'Class'} Breakdown (${selectedDate})`
-                  : `Staff Breakdown (${selectedDate})`}
-              </h3>
-              <div className="h-[230px] w-full flex items-center justify-center">
-                <ResponsiveContainer width="100%" height="100%">
-                  <PieChart>
-                    <Pie data={pieData} cx="50%" cy="50%" innerRadius={55} outerRadius={85} paddingAngle={4} dataKey="value">
-                      {pieData.map((entry, idx) => (
-                        <Cell key={idx} fill={entry.color} />
-                      ))}
-                    </Pie>
-                    <Tooltip />
-                  </PieChart>
-                </ResponsiveContainer>
-              </div>
-              <div className="flex flex-wrap justify-center gap-5 mt-3 text-xs font-medium text-slate-600">
-                <span><span className="inline-block h-2.5 w-2.5 rounded-full bg-blue-600 mr-1.5" />{stats.presentPct}% Present</span>
-                <span><span className="inline-block h-2.5 w-2.5 rounded-full bg-red-500 mr-1.5" />{stats.absentPct}% Absent</span>
-                <span><span className="inline-block h-2.5 w-2.5 rounded-full bg-sky-400 mr-1.5" />{stats.leavePct}% Late/Leave</span>
-                <span><span className="inline-block h-2.5 w-2.5 rounded-full bg-orange-500 mr-1.5" />{stats.notMarkedPct}% Unmarked</span>
-              </div>
-            </Card>
-
-            <div className="grid grid-cols-2 gap-4">
-              <Card className="border border-slate-100 shadow-sm rounded-2xl p-4 bg-white">
-                <UserCheck className="h-5 w-5 text-emerald-600 mb-3" />
-                <div className="text-xs text-slate-500">Present</div>
-                <div className="text-2xl font-bold text-slate-800">{stats.present}</div>
-              </Card>
-              <Card className="border border-slate-100 shadow-sm rounded-2xl p-4 bg-white">
-                <UserX className="h-5 w-5 text-rose-500 mb-3" />
-                <div className="text-xs text-slate-500">Absent</div>
-                <div className="text-2xl font-bold text-slate-800">{stats.absent}</div>
-              </Card>
-              <Card className="border border-slate-100 shadow-sm rounded-2xl p-4 bg-white">
-                <Clock className="h-5 w-5 text-sky-500 mb-3" />
-                <div className="text-xs text-slate-500">Late / Leave</div>
-                <div className="text-2xl font-bold text-slate-800">{stats.leave}</div>
-              </Card>
-              <Card className="border border-slate-100 shadow-sm rounded-2xl p-4 bg-white">
-                <HelpCircle className="h-5 w-5 text-amber-500 mb-3" />
-                <div className="text-xs text-slate-500">Not Marked</div>
-                <div className="text-2xl font-bold text-slate-800">{stats.notMarked}</div>
-              </Card>
-              <Card className="border border-slate-100 shadow-sm rounded-2xl p-4 bg-white">
-                <Users className="h-5 w-5 text-indigo-600 mb-3" />
-                <div className="text-xs text-slate-500">Total Roster</div>
-                <div className="text-2xl font-bold text-slate-800">{stats.total}</div>
-              </Card>
-              <Card className="border-0 shadow-md rounded-2xl p-4 bg-gradient-to-br from-emerald-600 to-teal-500 text-white">
-                <TrendingUp className="h-5 w-5 text-white mb-3" />
-                <div className="text-xs text-emerald-100">Attendance Rate</div>
-                <div className="text-2xl font-extrabold text-white">{stats.rate}%</div>
-              </Card>
-            </div>
-          </div>
-
-          {attendanceTarget === 'students' && summaryItems.length > 0 && (
-            <Card className="border border-slate-200/80 shadow-sm rounded-2xl bg-white p-5">
-              <h3 className="text-sm font-bold text-slate-800 mb-3">School-Wide Section Completion ({selectedDate})</h3>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                {summaryItems.map((item) => (
-                  <div
-                    key={item.sectionId}
-                    onClick={() => {
-                      setSelectedClassId(item.classId);
-                      setSelectedSectionId(item.sectionId);
-                      setActiveTab('attendance');
-                    }}
-                    className="p-3 rounded-xl border border-slate-200 hover:border-indigo-300 cursor-pointer flex items-center justify-between"
-                  >
-                    <div>
-                      <p className="text-xs font-bold text-slate-800">{item.className} — {item.sectionName}</p>
-                      <p className="text-[11px] text-slate-500">
-                        {item.marked ? `${item.present} Present • ${item.absent} Absent` : `${item.totalStudents} students`}
-                      </p>
-                    </div>
-                    <Badge className={item.marked ? 'bg-emerald-50 text-emerald-700 border-emerald-200 text-[10px]' : 'bg-amber-50 text-amber-700 border-amber-200 text-[10px]'}>
-                      {item.marked ? 'Marked' : 'Pending'}
-                    </Badge>
-                  </div>
-                ))}
-              </div>
-            </Card>
-          )}
-        </div>
+        <AttendanceOverviewTab
+          target={attendanceTarget}
+          selectedDate={selectedDate}
+          activeClassLabel={activeClassLabel}
+          isHoliday={isHoliday}
+          stats={stats}
+          isLoading={isDailyLoading}
+          summaryItems={studentSummaryQuery.data?.classes || []}
+          lowAttendanceCount={lowAttendanceQuery.data?.totalAtRisk ?? 0}
+          staffRows={staffRows}
+          myStaffAttendance={myStaffQuery.data}
+          canMarkStaff={canMarkStaff}
+          isPunching={isPunching || selfCheckInMutation.isPending}
+          onJumpToRollCall={(classId, sectionId) =>
+            updateUrlParams({
+              tab: 'attendance',
+              ...(classId ? { classId } : {}),
+              ...(sectionId ? { sectionId } : {}),
+            })
+          }
+          onJumpToAlerts={() => updateUrlParams({ tab: 'alerts' })}
+          onSelfPunch={(action) => void handleSelfPunch(action)}
+        />
       )}
 
       {activeTab === 'attendance' && (
-        <div className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <button
-                onClick={() => setActiveTab('dashboard')}
-                className="flex items-center gap-1.5 text-sm font-semibold text-slate-700 hover:text-indigo-600"
-              >
-                <ChevronLeft className="h-4 w-4" /> Back to Summary
-              </button>
-              {attendanceTarget === 'students' && (
-                <Badge className={isStudentSheetMarked ? 'bg-emerald-50 text-emerald-700 border-emerald-200 text-[11px]' : 'bg-amber-50 text-amber-700 border-amber-200 text-[11px]'}>
-                  {isStudentSheetMarked ? 'Submitted for Date' : 'Not Submitted Yet'}
-                </Badge>
-              )}
-            </div>
-
-            <div className="flex items-center gap-2">
-              <div className="relative w-56">
-                <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
-                <Input
-                  placeholder="Search name or roll/code..."
-                  value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.target.value)}
-                  className="pl-9 rounded-xl h-9 text-xs"
-                />
-              </div>
-              <Button onClick={() => handleMarkAll('Present')} size="sm" variant="outline" className="rounded-xl text-xs border-emerald-200 text-emerald-700">
-                All Present
-              </Button>
-              <Button onClick={() => handleMarkAll('Absent')} size="sm" variant="outline" className="rounded-xl text-xs border-rose-200 text-rose-700">
-                All Absent
-              </Button>
-              <Button onClick={handleSaveAttendance} disabled={isSaving || isLoading} size="sm" className="rounded-xl text-xs bg-indigo-600 hover:bg-indigo-700 text-white gap-1.5">
-                {isSaving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
-                Save Attendance
-              </Button>
-            </div>
-          </div>
-
-          <Card className="border border-slate-200/80 shadow-sm rounded-2xl bg-white overflow-hidden">
-            {isLoading ? (
-              <div className="p-10 text-center text-xs text-slate-500">
-                <Loader2 className="h-5 w-5 animate-spin inline mr-2" /> Loading attendance register...
-              </div>
-            ) : attendanceTarget === 'students' ? (
-              <table className="w-full text-left text-sm">
-                <thead className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600">
-                  <tr>
-                    <th className="py-3 px-5">Roll No</th>
-                    <th className="py-3 px-4">Student Name</th>
-                    <th className="py-3 px-4">Status</th>
-                    <th className="py-3 px-5 text-center">Mark</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {filteredStudents.length === 0 ? (
-                    <tr>
-                      <td colSpan={4} className="text-center py-10 text-xs text-slate-400">
-                        No active students found in this section.
-                      </td>
-                    </tr>
-                  ) : (
-                    filteredStudents.map((st) => (
-                      <tr key={st.id} className="hover:bg-slate-50/70">
-                        <td className="py-3 px-5 text-xs font-mono text-slate-500">{st.rollNo || '—'}</td>
-                        <td className="py-3 px-4 font-medium text-slate-800 text-xs">{st.name}</td>
-                        <td className="py-3 px-4 text-xs">
-                          <Badge variant="outline" className="text-[10px]">{st.status}</Badge>
-                        </td>
-                        <td className="py-3 px-5">
-                          <div className="flex items-center justify-center gap-1.5">
-                            {(['Present', 'Absent', 'Late', 'Half Day'] as UiAttStatus[]).map((opt) => (
-                              <button
-                                key={opt}
-                                onClick={() => handleStudentStatusChange(st.id, opt)}
-                                className={`px-3 py-1 rounded-lg text-xs font-medium transition-all ${
-                                  st.status === opt
-                                    ? opt === 'Present'
-                                      ? 'bg-emerald-600 text-white'
-                                      : opt === 'Absent'
-                                      ? 'bg-rose-600 text-white'
-                                      : 'bg-amber-500 text-white'
-                                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                                }`}
-                              >
-                                {opt}
-                              </button>
-                            ))}
-                          </div>
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            ) : (
-              <table className="w-full text-left text-sm">
-                <thead className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600">
-                  <tr>
-                    <th className="py-3 px-5">Code</th>
-                    <th className="py-3 px-4">Staff Name</th>
-                    <th className="py-3 px-4">Department</th>
-                    <th className="py-3 px-4">Check-In</th>
-                    <th className="py-3 px-5 text-center">Mark</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {filteredStaff.length === 0 ? (
-                    <tr>
-                      <td colSpan={5} className="text-center py-10 text-xs text-slate-400">
-                        No active staff found.
-                      </td>
-                    </tr>
-                  ) : (
-                    filteredStaff.map((st) => (
-                      <tr key={st.id} className="hover:bg-slate-50/70">
-                        <td className="py-3 px-5 text-xs font-mono text-slate-500">{st.empCode}</td>
-                        <td className="py-3 px-4 font-medium text-slate-800 text-xs">{st.name}</td>
-                        <td className="py-3 px-4 text-xs text-slate-500">{st.department}</td>
-                        <td className="py-3 px-4 text-xs text-slate-500">{st.checkIn || '—'}</td>
-                        <td className="py-3 px-5">
-                          <div className="flex items-center justify-center gap-1.5">
-                            {(['Present', 'Absent', 'Half Day', 'Leave'] as UiAttStatus[]).map((opt) => (
-                              <button
-                                key={opt}
-                                onClick={() => handleStaffStatusChange(st.id, opt)}
-                                className={`px-3 py-1 rounded-lg text-xs font-medium transition-all ${
-                                  st.status === opt
-                                    ? opt === 'Present'
-                                      ? 'bg-emerald-600 text-white'
-                                      : opt === 'Absent'
-                                      ? 'bg-rose-600 text-white'
-                                      : 'bg-sky-600 text-white'
-                                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                                }`}
-                              >
-                                {opt}
-                              </button>
-                            ))}
-                          </div>
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            )}
-          </Card>
-        </div>
+        <DailyRollCallTab
+          target={attendanceTarget}
+          selectedDate={selectedDate}
+          activeClassLabel={activeClassLabel}
+          selectedDepartment={selectedDepartment}
+          departments={departments}
+          onDepartmentChange={setSelectedDepartment}
+          searchTerm={searchTerm}
+          onSearchChange={setSearchTerm}
+          isHoliday={isHoliday}
+          isSheetMarked={
+            attendanceTarget === 'students'
+              ? Boolean(studentSheetQuery.data?.isMarked)
+              : Boolean(staffSheetQuery.data?.isMarked)
+          }
+          markedByName={
+            attendanceTarget === 'students'
+              ? activeSectionSummary?.markedByName
+              : null
+          }
+          markedAt={
+            attendanceTarget === 'students'
+              ? activeSectionSummary?.markedAt
+              : null
+          }
+          isDirty={attendanceTarget === 'students' ? isStudentDirty : isStaffDirty}
+          isLoading={isDailyLoading}
+          isSaving={
+            markStudentMutation.isPending || markStaffMutation.isPending
+          }
+          canMarkStudents={canMarkStudents}
+          canMarkStaff={canMarkStaff}
+          studentRows={studentRows}
+          staffRows={staffRows}
+          notifyParentsMode={notifyParentsMode}
+          onNotifyParentsModeChange={setNotifyParentsMode}
+          notifyTeachers={notifyTeachers}
+          onNotifyTeachersChange={setNotifyTeachers}
+          notifyStaff={notifyStaff}
+          onNotifyStaffChange={setNotifyStaff}
+          myStaffAttendance={myStaffQuery.data}
+          isPunching={isPunching || selfCheckInMutation.isPending}
+          schoolInfo={schoolInfo}
+          generatedBy={generatedBy}
+          onBackToOverview={() => updateUrlParams({ tab: 'dashboard' })}
+          onStudentStatusChange={handleStudentStatusChange}
+          onStudentRemarkChange={handleStudentRemarkChange}
+          onStaffRowChange={handleStaffRowChange}
+          onMarkAll={handleMarkAll}
+          onSaveAttendance={handleSaveAttendance}
+          onSelfPunch={(action) => void handleSelfPunch(action)}
+        />
       )}
 
-      {activeTab === 'late' && (
-        <Card className="border border-slate-200 shadow-sm rounded-2xl bg-white p-6">
-          <h3 className="text-base font-bold text-slate-800 mb-3">
-            Absentees & Late Arrivals ({selectedDate})
-          </h3>
-          {lateOrAbsentRows.length === 0 ? (
-            <div className="py-8 text-center text-xs text-slate-400 flex items-center justify-center gap-2">
-              <CheckCircle2 className="h-4 w-4 text-emerald-500" />
-              No absent or late {attendanceTarget === 'students' ? 'students' : 'staff'} recorded for {selectedDate}.
-            </div>
-          ) : (
-            <table className="w-full text-left text-xs">
-              <thead className="bg-slate-50 border-b text-slate-600">
-                <tr>
-                  <th className="py-2.5 px-4">Name</th>
-                  <th className="py-2.5 px-4">Identifier</th>
-                  <th className="py-2.5 px-4">Status</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {lateOrAbsentRows.map((row: any) => (
-                  <tr key={row.id}>
-                    <td className="py-2.5 px-4 font-semibold text-slate-800">{row.name}</td>
-                    <td className="py-2.5 px-4 text-slate-500">{row.rollNo || row.empCode || '—'}</td>
-                    <td className="py-2.5 px-4">
-                      <Badge className="bg-rose-50 text-rose-700 border-rose-200 text-[10px]">{row.status}</Badge>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </Card>
+      {activeTab === 'monthly' && (
+        <MonthlyRegisterTab
+          target={attendanceTarget}
+          selectedMonth={selectedMonth}
+          onMonthChange={(m) => updateUrlParams({ month: m })}
+          activeClassLabel={activeClassLabel}
+          selectedDepartment={selectedDepartment}
+          departments={departments}
+          onDepartmentChange={setSelectedDepartment}
+          searchTerm={searchTerm}
+          onSearchChange={setSearchTerm}
+          isLoading={isMonthlyLoading}
+          studentMonthly={studentMonthlyQuery.data}
+          staffMonthly={staffMonthlyQuery.data}
+          schoolInfo={schoolInfo}
+          generatedBy={generatedBy}
+        />
+      )}
+
+      {activeTab === 'alerts' && (
+        <AlertsWatchlistTab
+          target={attendanceTarget}
+          selectedDate={selectedDate}
+          activeClassLabel={activeClassLabel}
+          canMarkStudents={canMarkStudents}
+          exceptionScope={exceptionScope}
+          onExceptionScopeChange={setExceptionScope}
+          isExceptionsLoading={
+            attendanceTarget === 'students'
+              ? exceptionScope === 'all'
+                ? allSectionExceptionsQuery.isLoading
+                : studentSheetQuery.isLoading
+              : staffSheetQuery.isLoading
+          }
+          studentExceptions={studentExceptions}
+          staffExceptions={staffExceptions}
+          classes={classes}
+          threshold={watchlistThreshold}
+          onThresholdChange={(t) => {
+            setWatchlistThreshold(t);
+            setWatchlistPage(1);
+          }}
+          watchlistClassId={watchlistClassId}
+          onWatchlistClassIdChange={(cid) => {
+            setWatchlistClassId(cid);
+            setWatchlistPage(1);
+          }}
+          watchlistSectionId={watchlistSectionId}
+          onWatchlistSectionIdChange={(sid) => {
+            setWatchlistSectionId(sid);
+            setWatchlistPage(1);
+          }}
+          watchlistMonth={watchlistMonth}
+          onWatchlistMonthChange={(m) => {
+            setWatchlistMonth(m);
+            setWatchlistPage(1);
+          }}
+          watchlistPage={watchlistPage}
+          onWatchlistPageChange={setWatchlistPage}
+          isWatchlistLoading={lowAttendanceQuery.isLoading}
+          watchlistData={lowAttendanceQuery.data}
+          isNotifying={notifyLowAttMutation.isPending}
+          onSendLowAttendanceAlert={handleSendLowAttendanceAlert}
+          schoolInfo={schoolInfo}
+          generatedBy={generatedBy}
+        />
       )}
     </div>
   );
 }
+
+export default AttendanceView;

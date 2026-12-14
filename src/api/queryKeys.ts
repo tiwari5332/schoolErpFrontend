@@ -31,7 +31,22 @@ export const queryKeys = {
   // Attendance Domain
   attendance: {
     all: ['attendance'] as const,
-    list: (filters: Record<string, any> = {}) => [...queryKeys.attendance.all, 'list', { filters }] as const,
+    list: (filters: Record<string, any> = {}) =>
+      [...queryKeys.attendance.all, 'list', getCacheScopeKey(), { filters }] as const,
+    studentDaily: (params: { classId?: string; sectionId?: string; date?: string }) =>
+      [...queryKeys.attendance.all, 'studentDaily', getCacheScopeKey(), params] as const,
+    studentSummary: (date?: string) =>
+      [...queryKeys.attendance.all, 'studentSummary', getCacheScopeKey(), date || ''] as const,
+    studentMonthly: (params: { classId?: string; sectionId?: string; month?: string }) =>
+      [...queryKeys.attendance.all, 'studentMonthly', getCacheScopeKey(), params] as const,
+    lowAttendance: (filters: Record<string, any> = {}) =>
+      [...queryKeys.attendance.all, 'lowAttendance', getCacheScopeKey(), filters] as const,
+    staffDaily: (date?: string) =>
+      [...queryKeys.attendance.all, 'staffDaily', getCacheScopeKey(), date || ''] as const,
+    staffMonthly: (month?: string) =>
+      [...queryKeys.attendance.all, 'staffMonthly', getCacheScopeKey(), month || ''] as const,
+    staffMe: (month?: string) =>
+      [...queryKeys.attendance.all, 'staffMe', getCacheScopeKey(), month || ''] as const,
   },
 
   // Dashboard Domain

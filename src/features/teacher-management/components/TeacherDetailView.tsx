@@ -57,7 +57,11 @@ export function TeacherDetailView({ teacher, onClose }: TeacherDetailViewProps) 
 
   return (
     <div className="space-y-6">
-      <TeacherDetailHeader teacher={hydratedTeacher} onClose={onClose} />
+      <TeacherDetailHeader
+        teacher={hydratedTeacher}
+        onClose={onClose}
+        onStatusUpdated={(upd) => setHydratedTeacher(upd)}
+      />
 
       <TeacherPerformanceOverview
         teacher={hydratedTeacher}

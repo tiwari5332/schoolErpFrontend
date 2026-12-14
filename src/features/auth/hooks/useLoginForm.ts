@@ -4,6 +4,9 @@ import { ROUTES } from '@/shared/constants/routes';
 import authService, { TenantSummary } from '@/api/services/authService';
 import {
   getStoredAuthToken,
+  getStoredMustChangePassword,
+  getStoredPermissions,
+  getStoredUserInfo,
   getRememberedCredentials,
   setRememberedCredentials,
   getRememberedTenantId,
@@ -12,6 +15,7 @@ import {
 import useAppStore from '@/store';
 import { getApiErrorMessage } from '@/utils/errorUtils';
 import { useDebounce } from '@/shared/hooks/useDebounce';
+import { resolvePostLoginLandingRoute } from '@/shared/utils/permissions';
 import type { AuthChallengeState } from '../components/LoginTwoFactorStep';
 
 export function useLoginForm() {
@@ -49,7 +53,13 @@ export function useLoginForm() {
   useEffect(() => {
     const existingToken = getStoredAuthToken();
     if (existingToken) {
-      navigate(ROUTES.ADMIN_DASHBOARD, { replace: true });
+      if (getStoredMustChangePassword()) {
+        navigate(ROUTES.CHANGE_PASSWORD, { replace: true });
+        return;
+      }
+      const storedUser = getStoredUserInfo();
+      const storedPerms = getStoredPermissions();
+      navigate(resolvePostLoginLandingRoute(storedUser, storedPerms), { replace: true });
     }
   }, [navigate]);
 
@@ -175,14 +185,50 @@ export function useLoginForm() {
         setRememberedCredentials(identifier, formData.rememberMe);
         setRememberedTenantId(selectedTenantId, formData.rememberMe);
 
-        const userObj =
+        const rawUser =
+          payloadData?.user ||
           response?.data?.user ||
           response?.user ||
           response?.result?.user ||
           (typeof response?.result === 'object' ? response.result : undefined);
+        const tenantObj = payloadData?.tenant || response?.tenant || null;
+        const permissions = Array.isArray(payloadData?.permissions)
+          ? payloadData.permissions
+          : Array.isArray(response?.permissions)
+            ? response.permissions
+            : Array.isArray(rawUser?.permissions)
+              ? rawUser.permissions
+              : [];
+        const refreshToken = payloadData?.refreshToken || response?.refreshToken || null;
+        const mustChangePassword = Boolean(
+          payloadData?.mustChangePassword ?? response?.mustChangePassword,
+        );
+        const passwordChangeDeadline =
+          payloadData?.passwordChangeDeadline || response?.passwordChangeDeadline || null;
 
-        setSession(token, userObj, formData.rememberMe);
-        navigate(ROUTES.ADMIN_DASHBOARD, { replace: true });
+        const userObj = rawUser
+          ? {
+              ...rawUser,
+              roleKey: rawUser.roleKey || rawUser.role,
+              roleName: rawUser.roleName || rawUser.role,
+              role: rawUser.roleName || rawUser.roleKey || rawUser.role,
+              schoolName: tenantObj?.name || rawUser.schoolName,
+              permissions,
+            }
+          : rawUser;
+
+        setSession(token, userObj, formData.rememberMe, {
+          permissions,
+          mustChangePassword,
+          passwordChangeDeadline,
+          refreshToken,
+        });
+
+        if (mustChangePassword) {
+          navigate(ROUTES.CHANGE_PASSWORD, { replace: true });
+        } else {
+          navigate(resolvePostLoginLandingRoute(userObj, permissions), { replace: true });
+        }
       } else {
         const errorMsg =
           (response as any)?.error?.message ||
@@ -207,18 +253,54 @@ export function useLoginForm() {
   };
 
   const completeTwoFactorLogin = (loginRes: any) => {
+    const payloadData = loginRes?.data || loginRes?.result || loginRes;
     const token =
+      payloadData?.accessToken ||
+      payloadData?.token ||
       loginRes?.data?.accessToken ||
       loginRes?.accessToken ||
       loginRes?.token ||
       loginRes?.authToken;
-    const userObj = loginRes?.data?.user || loginRes?.user;
+    const rawUser = payloadData?.user || loginRes?.data?.user || loginRes?.user;
     if (!token) return;
+    const tenantObj = payloadData?.tenant || loginRes?.tenant || null;
+    const permissions = Array.isArray(payloadData?.permissions)
+      ? payloadData.permissions
+      : Array.isArray(rawUser?.permissions)
+        ? rawUser.permissions
+        : [];
+    const refreshToken = payloadData?.refreshToken || loginRes?.refreshToken || null;
+    const mustChangePassword = Boolean(
+      payloadData?.mustChangePassword ?? loginRes?.mustChangePassword,
+    );
+    const passwordChangeDeadline = payloadData?.passwordChangeDeadline || null;
+
+    const userObj = rawUser
+      ? {
+          ...rawUser,
+          roleKey: rawUser.roleKey || rawUser.role,
+          roleName: rawUser.roleName || rawUser.role,
+          role: rawUser.roleName || rawUser.roleKey || rawUser.role,
+          schoolName: tenantObj?.name || rawUser.schoolName,
+          permissions,
+        }
+      : rawUser;
+
     setRememberedCredentials(formData.email.trim(), formData.rememberMe);
     setRememberedTenantId(formData.tenantId.trim(), formData.rememberMe);
-    setSession(token, userObj, formData.rememberMe);
+    setSession(token, userObj, formData.rememberMe, {
+      permissions,
+      mustChangePassword,
+      passwordChangeDeadline,
+      refreshToken,
+    });
     setAuthChallenge(null);
-    navigate(ROUTES.ADMIN_DASHBOARD, { replace: true });
+
+    if (mustChangePassword) {
+      navigate(ROUTES.CHANGE_PASSWORD, { replace: true });
+    } else {
+      navigate(resolvePostLoginLandingRoute(userObj, permissions), { replace: true });
+    }
   };
 
   return {

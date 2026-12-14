@@ -1,10 +1,13 @@
-import React from 'react';
+import React, { useEffect, useMemo } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ErrorBoundary } from '@/components/ui/ErrorBoundary';
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { 
   Download, 
   UserPlus, 
@@ -16,18 +19,17 @@ import {
   ArrowRight, 
   UserCheck, 
   GraduationCap,
-  Sparkles
+  Sparkles,
+  BookOpen,
+  Briefcase,
+  Clock,
+  ExternalLink,
 } from "lucide-react";
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip } from 'recharts';
 import { TeacherDetailView } from "../components/TeacherDetailView";
 import { TeacherForm } from '../components/TeacherForm';
 import { TeacherFilters } from '../components/TeacherFilters';
 import { TeacherTable } from '../components/TeacherTable';
-import { TeacherAttendanceTable } from '../components/TeacherAttendanceTable';
-import { SalaryStructureTable } from '../components/SalaryStructureTable';
-import { PayslipManagement } from '../components/PayslipManagement';
-import { EmployeeSettingsPanel } from '../components/EmployeeSettingsPanel';
-import { StaffLeaveManagement } from '../components/StaffLeaveManagement';
 import { DEPARTMENTS } from '../constants';
 import { useTeacherList } from '../hooks/useTeacherList';
 import { useSessionStore } from '@/store';
@@ -35,8 +37,34 @@ import { exportReport } from '@/core/export/exportService';
 import { useDepartmentsQuery } from '@/api/queries/useAcademicQuery';
 import { DataStateWrapper, TableSkeleton } from '@/components/Loaders';
 import { toast } from '@/components/ui/Toast';
+import { usePermission } from '@/shared/hooks/usePermission';
+import { ROUTE_PERMISSIONS } from '@/shared/utils/permissions';
+import { ROUTES } from '@/shared/constants/routes';
+
+const LEGACY_HR_TAB_MAP: Record<string, string> = {
+  'employee-attendance': 'attendance',
+  'leaves': 'leaves',
+  'salary-structure': 'salary',
+  'payslip': 'payroll',
+  'emp-settings': 'rules',
+};
 
 export function TeacherList() {
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const { can, canAny } = usePermission();
+  const canCreateStaff = can('staff.create');
+  const canUpdateStaff = can('staff.update');
+  const canViewHrPayroll = canAny(ROUTE_PERMISSIONS.HR_PAYROLL);
+  const canViewSchedule = canAny(['timetable.view', 'timetable.manage']);
+  const canViewDepartments = canAny(['academic.view', 'staff.view', 'hr.settings.manage']);
+
+  useEffect(() => {
+    const legacyTab = searchParams.get('tab');
+    if (legacyTab && LEGACY_HR_TAB_MAP[legacyTab] && canViewHrPayroll) {
+      navigate(`${ROUTES.HR_PAYROLL}?tab=${LEGACY_HR_TAB_MAP[legacyTab]}`, { replace: true });
+    }
+  }, [searchParams, canViewHrPayroll, navigate]);
   const {
     teachers,
     filteredTeachers,
@@ -70,15 +98,17 @@ export function TeacherList() {
   const activeTeachersCount = teachers.filter(t => String(t.status || '').toLowerCase() === 'active').length;
   const onLeaveTeachersCount = teachers.filter(t => String(t.status || '').toLowerCase().includes('leave')).length;
   const { selectedSession } = useSessionStore();
-  const { departments: cachedDepartments } = useDepartmentsQuery();
-  const backendDeptNames = cachedDepartments.map((d: any) => d.name).filter(Boolean);
-  const filterDepartments = Array.from(
-    new Set([
-      ...backendDeptNames,
-      ...teachers.map((t) => t.department).filter(Boolean),
-      ...(backendDeptNames.length === 0 ? DEPARTMENTS : []),
-    ]),
-  );
+  const { departments: cachedDepartments } = useDepartmentsQuery({ enabled: canViewDepartments });
+  const filterDepartments = useMemo(() => {
+    const backendDeptNames = cachedDepartments.map((d: any) => d.name).filter(Boolean);
+    return Array.from(
+      new Set([
+        ...backendDeptNames,
+        ...teachers.map((t) => t.department).filter(Boolean),
+        ...(backendDeptNames.length === 0 ? DEPARTMENTS : []),
+      ]),
+    );
+  }, [cachedDepartments, teachers]);
   const departmentsCount = filterDepartments.length || DEPARTMENTS.length;
   const nowYear = new Date().getFullYear();
   const currentSessionLabel = selectedSession?.name || (selectedSession as any)?.label || `${nowYear}-${nowYear + 1}`;
@@ -127,7 +157,28 @@ export function TeacherList() {
             Efficiently manage teachers, attendance, salary structures, schedules, and settings
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {canViewHrPayroll && (
+            <Button
+              variant="outline"
+              onClick={() => navigate(ROUTES.HR_PAYROLL)}
+              className="gap-2 h-10 px-4 rounded-xl text-xs font-semibold border-indigo-200 bg-indigo-50/50 hover:bg-indigo-50 text-indigo-700 transition-all"
+            >
+              <Briefcase className="h-4 w-4" />
+              HR &amp; Payroll Portal
+              <ExternalLink className="h-3 w-3 opacity-70" />
+            </Button>
+          )}
+          {canViewSchedule && (
+            <Button
+              variant="outline"
+              onClick={() => navigate(ROUTES.SCHEDULE)}
+              className="gap-2 h-10 px-4 rounded-xl text-xs font-semibold border-slate-200 hover:bg-slate-50 text-slate-700 transition-all"
+            >
+              <Clock className="h-4 w-4 text-teal-600" />
+              Timetable
+            </Button>
+          )}
           <Button
             variant="outline"
             onClick={async () => {
@@ -163,88 +214,85 @@ export function TeacherList() {
             <Download className="h-4 w-4 text-emerald-500" />
             Export Data
           </Button>
-          <Button
-            onClick={handleAddClick}
-            className="gap-2 gradient-indigo text-white shadow-colored-indigo hover:scale-[1.02] transition-all duration-200 h-10 px-4 rounded-xl text-xs font-semibold"
-          >
-            <UserPlus className="h-4 w-4" />
-            Add Teacher
-          </Button>
+          {canCreateStaff && (
+            <Button
+              onClick={handleAddClick}
+              className="gap-2 gradient-indigo text-white shadow-colored-indigo hover:scale-[1.02] transition-all duration-200 h-10 px-4 rounded-xl text-xs font-semibold"
+            >
+              <UserPlus className="h-4 w-4" />
+              Add Teacher
+            </Button>
+          )}
         </div>
       </div>
 
-      {/* Top Underline Navigation Tabs matching Student Management UI */}
-      <div className="flex border-b border-slate-200 gap-8 overflow-x-auto scrollbar-hide">
-        <button
-          onClick={() => setActiveTab('dashboard')}
-          className={`pb-3 text-xs font-bold transition-all relative flex items-center gap-2 whitespace-nowrap ${
-            activeTab === 'dashboard'
-              ? 'text-indigo-600 border-b-2 border-indigo-600'
-              : 'text-slate-500 hover:text-slate-800'
-          }`}
-        >
-          Dashboard
-        </button>
-        <button
-          onClick={() => setActiveTab('employee-list')}
-          className={`pb-3 text-xs font-bold transition-all relative flex items-center gap-2 whitespace-nowrap ${
-            activeTab === 'employee-list'
-              ? 'text-indigo-600 border-b-2 border-indigo-600'
-              : 'text-slate-500 hover:text-slate-800'
-          }`}
-        >
-          Employee List
-        </button>
-        <button
-          onClick={() => setActiveTab('employee-attendance')}
-          className={`pb-3 text-xs font-bold transition-all relative flex items-center gap-2 whitespace-nowrap ${
-            activeTab === 'employee-attendance'
-              ? 'text-indigo-600 border-b-2 border-indigo-600'
-              : 'text-slate-500 hover:text-slate-800'
-          }`}
-        >
-          Employee Attendance
-        </button>
-        <button
-          onClick={() => setActiveTab('leaves')}
-          className={`pb-3 text-xs font-bold transition-all relative flex items-center gap-2 whitespace-nowrap ${
-            activeTab === 'leaves'
-              ? 'text-indigo-600 border-b-2 border-indigo-600'
-              : 'text-slate-500 hover:text-slate-800'
-          }`}
-        >
-          Leaves &amp; Approvals
-        </button>
-        <button
-          onClick={() => setActiveTab('salary-structure')}
-          className={`pb-3 text-xs font-bold transition-all relative flex items-center gap-2 whitespace-nowrap ${
-            activeTab === 'salary-structure'
-              ? 'text-indigo-600 border-b-2 border-indigo-600'
-              : 'text-slate-500 hover:text-slate-800'
-          }`}
-        >
-          Salary Structure
-        </button>
-        <button
-          onClick={() => setActiveTab('payslip')}
-          className={`pb-3 text-xs font-bold transition-all relative flex items-center gap-2 whitespace-nowrap ${
-            activeTab === 'payslip'
-              ? 'text-indigo-600 border-b-2 border-indigo-600'
-              : 'text-slate-500 hover:text-slate-800'
-          }`}
-        >
-          Payslip
-        </button>
-        <button
-          onClick={() => setActiveTab('emp-settings')}
-          className={`pb-3 text-xs font-bold transition-all relative flex items-center gap-2 whitespace-nowrap ${
-            activeTab === 'emp-settings'
-              ? 'text-indigo-600 border-b-2 border-indigo-600'
-              : 'text-slate-500 hover:text-slate-800'
-          }`}
-        >
-          Emp. Settings
-        </button>
+      {/* Focused Academic Staff Directory Navigation Tabs */}
+      <div className="flex flex-wrap items-center justify-between border-b border-slate-200 gap-4">
+        <div className="flex gap-8 overflow-x-auto scrollbar-hide">
+          <button
+            type="button"
+            onClick={() => setActiveTab('dashboard')}
+            className={`pb-3 text-xs font-bold transition-all relative flex items-center gap-2 whitespace-nowrap ${
+              activeTab === 'dashboard'
+                ? 'text-indigo-600 border-b-2 border-indigo-600'
+                : 'text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            Overview
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('employee-list')}
+            className={`pb-3 text-xs font-bold transition-all relative flex items-center gap-2 whitespace-nowrap ${
+              activeTab === 'employee-list'
+                ? 'text-indigo-600 border-b-2 border-indigo-600'
+                : 'text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            Staff Directory
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('assignments')}
+            className={`pb-3 text-xs font-bold transition-all relative flex items-center gap-2 whitespace-nowrap ${
+              activeTab === 'assignments'
+                ? 'text-indigo-600 border-b-2 border-indigo-600'
+                : 'text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            <BookOpen className="h-3.5 w-3.5" />
+            Academic Assignments
+          </button>
+        </div>
+
+        {canViewHrPayroll && (
+          <div className="hidden md:flex items-center gap-3 pb-2 text-[11px] text-slate-500">
+            <span>Looking for Attendance, Leaves, or Payroll?</span>
+            <button
+              type="button"
+              onClick={() => navigate(`${ROUTES.HR_PAYROLL}?tab=attendance`)}
+              className="font-semibold text-indigo-600 hover:underline"
+            >
+              Staff Attendance
+            </button>
+            <span>•</span>
+            <button
+              type="button"
+              onClick={() => navigate(`${ROUTES.HR_PAYROLL}?tab=leaves`)}
+              className="font-semibold text-indigo-600 hover:underline"
+            >
+              Leaves
+            </button>
+            <span>•</span>
+            <button
+              type="button"
+              onClick={() => navigate(`${ROUTES.HR_PAYROLL}?tab=payroll`)}
+              className="font-semibold text-indigo-600 hover:underline"
+            >
+              Payroll
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Tab Content */}
@@ -524,24 +572,132 @@ export function TeacherList() {
             </>
           )}
 
-          {activeTab === 'employee-attendance' && (
-            <TeacherAttendanceTable teachers={teachers} />
-          )}
-
-          {activeTab === 'leaves' && (
-            <StaffLeaveManagement teachers={teachers} />
-          )}
-
-          {activeTab === 'salary-structure' && (
-            <SalaryStructureTable teachers={teachers} />
-          )}
-
-          {activeTab === 'payslip' && (
-            <PayslipManagement teachers={teachers} />
-          )}
-
-          {activeTab === 'emp-settings' && (
-            <EmployeeSettingsPanel />
+          {activeTab === 'assignments' && (
+            <Card className="border-0 shadow-xl glass-card rounded-2xl overflow-hidden">
+              <CardHeader className="pb-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <CardTitle className="text-lg font-semibold text-slate-800">
+                    Academic Class &amp; Subject Assignments
+                  </CardTitle>
+                  <CardDescription className="text-xs text-slate-500">
+                    Inspect mapped classes, sections, and subjects per faculty member or jump into their detail schedule
+                  </CardDescription>
+                </div>
+                {canViewSchedule && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => navigate(ROUTES.SCHEDULE)}
+                    className="gap-1.5 text-xs border-indigo-200 text-indigo-700 hover:bg-indigo-50"
+                  >
+                    <Clock className="h-3.5 w-3.5" />
+                    Open Master Timetable
+                  </Button>
+                )}
+              </CardHeader>
+              <CardContent className="p-0">
+                <div className="p-4 border-b border-slate-100 bg-slate-50/40">
+                  <TeacherFilters
+                    searchTerm={searchTerm}
+                    onSearchChange={setSearchTerm}
+                    selectedDepartment={selectedDepartment}
+                    onDepartmentChange={setSelectedDepartment}
+                    departments={filterDepartments}
+                  />
+                </div>
+                <div className="overflow-x-auto">
+                  <Table>
+                    <TableHeader className="bg-slate-50">
+                      <TableRow>
+                        <TableHead className="pl-6 text-xs">Faculty Member</TableHead>
+                        <TableHead className="text-xs">Department</TableHead>
+                        <TableHead className="text-xs">Assigned Subjects</TableHead>
+                        <TableHead className="text-xs">Assigned Classes / Sections</TableHead>
+                        <TableHead className="text-xs text-right pr-6">Actions</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {filteredTeachers.map((teacher) => {
+                        const assignments = Array.isArray((teacher as any).assignments)
+                          ? (teacher as any).assignments
+                          : [];
+                        const subjectList = Array.isArray(teacher.subjects) ? teacher.subjects : [];
+                        const classList = Array.isArray(teacher.classes) ? teacher.classes : [];
+                        return (
+                          <TableRow key={teacher.id}>
+                            <TableCell className="pl-6">
+                              <div className="font-semibold text-xs text-slate-900">{teacher.name}</div>
+                              <div className="text-[11px] text-slate-500">
+                                {(teacher as any).employeeCode || teacher.id}
+                              </div>
+                            </TableCell>
+                            <TableCell className="text-xs text-slate-700">
+                              {teacher.department || 'General'}
+                            </TableCell>
+                            <TableCell className="text-xs">
+                              {subjectList.length > 0 ? (
+                                <div className="flex flex-wrap gap-1">
+                                  {subjectList.map((s, idx) => (
+                                    <Badge key={idx} variant="outline" className="text-[10px] bg-indigo-50 text-indigo-700 border-indigo-200">
+                                      {s}
+                                    </Badge>
+                                  ))}
+                                </div>
+                              ) : (
+                                <span className="text-slate-400">No subjects mapped</span>
+                              )}
+                            </TableCell>
+                            <TableCell className="text-xs">
+                              {assignments.length > 0 ? (
+                                <div className="flex flex-wrap gap-1">
+                                  {assignments.map((a: any, idx: number) => (
+                                    <Badge key={idx} variant="outline" className="text-[10px] bg-teal-50 text-teal-800 border-teal-200">
+                                      {a.className || a.classId}
+                                      {a.sectionName || a.sectionId ? ` - ${a.sectionName || a.sectionId}` : ''}
+                                      {a.subjectName ? ` (${a.subjectName})` : ''}
+                                    </Badge>
+                                  ))}
+                                </div>
+                              ) : classList.length > 0 ? (
+                                <div className="flex flex-wrap gap-1">
+                                  {classList.map((c, idx) => (
+                                    <Badge key={idx} variant="outline" className="text-[10px] bg-slate-50 text-slate-700">
+                                      {c}
+                                    </Badge>
+                                  ))}
+                                </div>
+                              ) : (
+                                <span className="text-slate-400">No classes mapped</span>
+                              )}
+                            </TableCell>
+                            <TableCell className="text-right pr-6 space-x-1">
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => handleViewTeacher(teacher)}
+                                className="h-7 text-xs border-slate-200"
+                              >
+                                Profile &amp; Schedule
+                              </Button>
+                              {canUpdateStaff && (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => handleEditClick(teacher)}
+                                  className="h-7 text-xs border-indigo-200 text-indigo-700 hover:bg-indigo-50"
+                                >
+                                  Edit Mapping
+                                </Button>
+                              )}
+                            </TableCell>
+                          </TableRow>
+                        );
+                      })}
+                    </TableBody>
+                  </Table>
+                </div>
+              </CardContent>
+            </Card>
           )}
         </ErrorBoundary>
       )}

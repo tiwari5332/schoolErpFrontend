@@ -15,6 +15,7 @@ import { Teacher } from '../constants';
 import teacherService from '@/api/services/teacherService';
 import { toast } from '@/components/ui/Toast';
 import { LeaveTemplatesPanel } from './LeaveTemplatesPanel';
+import { usePermission } from '@/shared/hooks/usePermission';
 
 interface StaffLeaveManagementProps {
   teachers: Teacher[];
@@ -23,6 +24,13 @@ interface StaffLeaveManagementProps {
 const LEAVE_TYPES = ['CASUAL', 'SICK', 'EARNED', 'UNPAID', 'MATERNITY', 'OTHER'] as const;
 
 export function StaffLeaveManagement({ teachers }: StaffLeaveManagementProps) {
+  const { can, canAny } = usePermission();
+  const canViewLeaves = canAny(['leave.apply', 'leave.approve']);
+  const canApplyForOthers = canAny(['leave.approve', 'staff.update']);
+  const canDecideLeaves = can('leave.approve');
+  const canCancelLeaves = canAny(['leave.apply', 'leave.approve']);
+  const canViewTemplates = canAny(['hr.settings.manage', 'leave.approve', 'staff.view']);
+
   const [leaves, setLeaves] = useState<any[]>([]);
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
   const [searchTerm, setSearchTerm] = useState('');
@@ -45,17 +53,19 @@ export function StaffLeaveManagement({ teachers }: StaffLeaveManagementProps) {
   const [deciding, setDeciding] = useState(false);
 
   const [loadedFilter, setLoadedFilter] = useState<string>('');
-  const loading = loadedFilter !== statusFilter;
+  const loading = canViewLeaves && loadedFilter !== statusFilter;
 
   const loadLeaves = React.useCallback(() => {
+    if (!canViewLeaves) return;
     teacherService
       .getLeaves(statusFilter !== 'ALL' ? { status: statusFilter } : {})
       .then((items) => setLeaves(Array.isArray(items) ? items : []))
       .catch(() => setLeaves([]))
       .finally(() => setLoadedFilter(statusFilter));
-  }, [statusFilter]);
+  }, [canViewLeaves, statusFilter]);
 
   useEffect(() => {
+    if (!canViewLeaves) return;
     let cancelled = false;
     teacherService
       .getLeaves(statusFilter !== 'ALL' ? { status: statusFilter } : {})
@@ -71,11 +81,11 @@ export function StaffLeaveManagement({ teachers }: StaffLeaveManagementProps) {
     return () => {
       cancelled = true;
     };
-  }, [statusFilter]);
+  }, [canViewLeaves, statusFilter]);
 
   const handleApplySubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formState.staffId) {
+    if (canApplyForOthers && !formState.staffId) {
       toast.error('Please select a staff member');
       return;
     }
@@ -91,7 +101,7 @@ export function StaffLeaveManagement({ teachers }: StaffLeaveManagementProps) {
     try {
       setSubmitting(true);
       await teacherService.applyLeave({
-        staffId: formState.staffId,
+        ...(canApplyForOthers && formState.staffId ? { staffId: formState.staffId } : {}),
         type: formState.type,
         fromDate: formState.fromDate,
         toDate: formState.toDate,
@@ -154,25 +164,33 @@ export function StaffLeaveManagement({ teachers }: StaffLeaveManagementProps) {
 
   const pendingCount = leaves.filter((l) => l.status === 'PENDING').length;
   const approvedCount = leaves.filter((l) => l.status === 'APPROVED').length;
-  const [subTab, setSubTab] = useState<'requests' | 'templates'>('requests');
+  const [subTab, setSubTab] = useState<'requests' | 'templates'>(() => (canViewLeaves ? 'requests' : 'templates'));
+  const activeSubTab = subTab === 'requests' && !canViewLeaves ? 'templates' : subTab === 'templates' && !canViewTemplates ? 'requests' : subTab;
 
   return (
-    <Tabs value={subTab} onValueChange={(v) => setSubTab(v as any)} className="space-y-6">
+    <Tabs value={activeSubTab} onValueChange={(v) => setSubTab(v as any)} className="space-y-6">
       <TabsList>
-        <TabsTrigger value="requests" className="text-xs gap-1.5">
-          <CalendarDays className="h-3.5 w-3.5" />
-          Leave Requests &amp; Approvals ({pendingCount} Pending)
-        </TabsTrigger>
-        <TabsTrigger value="templates" className="text-xs gap-1.5">
-          <Layers className="h-3.5 w-3.5" />
-          Leave Templates &amp; Policies
-        </TabsTrigger>
+        {canViewLeaves && (
+          <TabsTrigger value="requests" className="text-xs gap-1.5">
+            <CalendarDays className="h-3.5 w-3.5" />
+            Leave Requests &amp; Approvals ({pendingCount} Pending)
+          </TabsTrigger>
+        )}
+        {canViewTemplates && (
+          <TabsTrigger value="templates" className="text-xs gap-1.5">
+            <Layers className="h-3.5 w-3.5" />
+            Leave Templates &amp; Policies
+          </TabsTrigger>
+        )}
       </TabsList>
 
-      <TabsContent value="templates">
-        <LeaveTemplatesPanel teachers={teachers} />
-      </TabsContent>
+      {canViewTemplates && (
+        <TabsContent value="templates">
+          <LeaveTemplatesPanel teachers={teachers} />
+        </TabsContent>
+      )}
 
+      {canViewLeaves && (
       <TabsContent value="requests" className="space-y-6">
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <Card className="border border-amber-100 bg-amber-50/40">
@@ -232,10 +250,12 @@ export function StaffLeaveManagement({ teachers }: StaffLeaveManagementProps) {
                   <SelectItem value="CANCELLED">Cancelled</SelectItem>
                 </SelectContent>
               </Select>
-              <Button onClick={() => setIsApplyOpen(true)} className="h-9 gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs">
-                <Plus className="h-4 w-4" />
-                Apply Leave
-              </Button>
+              {canViewLeaves && (
+                <Button onClick={() => setIsApplyOpen(true)} className="h-9 gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs">
+                  <Plus className="h-4 w-4" />
+                  Apply Leave
+                </Button>
+              )}
             </div>
           </div>
         </CardHeader>
@@ -301,37 +321,43 @@ export function StaffLeaveManagement({ teachers }: StaffLeaveManagementProps) {
                       <TableCell className="text-right pr-6">
                         {lv.status === 'PENDING' ? (
                           <div className="flex justify-end gap-1.5">
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              onClick={() => {
-                                setDecisionNote('');
-                                setDecisionModal({ leave: lv, decision: 'APPROVED' });
-                              }}
-                              className="h-7 px-2.5 text-[11px] border-emerald-200 text-emerald-700 hover:bg-emerald-50 gap-1"
-                            >
-                              <CheckCircle2 className="h-3.5 w-3.5" /> Approve
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              onClick={() => {
-                                setDecisionNote('');
-                                setDecisionModal({ leave: lv, decision: 'REJECTED' });
-                              }}
-                              className="h-7 px-2.5 text-[11px] border-rose-200 text-rose-700 hover:bg-rose-50 gap-1"
-                            >
-                              <XCircle className="h-3.5 w-3.5" /> Reject
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              onClick={() => void handleCancelLeave(lv.id)}
-                              className="h-7 w-7 p-0 text-slate-400 hover:text-slate-700"
-                              title="Cancel Request"
-                            >
-                              <Ban className="h-3.5 w-3.5" />
-                            </Button>
+                            {canDecideLeaves && (
+                              <>
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => {
+                                    setDecisionNote('');
+                                    setDecisionModal({ leave: lv, decision: 'APPROVED' });
+                                  }}
+                                  className="h-7 px-2.5 text-[11px] border-emerald-200 text-emerald-700 hover:bg-emerald-50 gap-1"
+                                >
+                                  <CheckCircle2 className="h-3.5 w-3.5" /> Approve
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => {
+                                    setDecisionNote('');
+                                    setDecisionModal({ leave: lv, decision: 'REJECTED' });
+                                  }}
+                                  className="h-7 px-2.5 text-[11px] border-rose-200 text-rose-700 hover:bg-rose-50 gap-1"
+                                >
+                                  <XCircle className="h-3.5 w-3.5" /> Reject
+                                </Button>
+                              </>
+                            )}
+                            {canCancelLeaves && (
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                onClick={() => void handleCancelLeave(lv.id)}
+                                className="h-7 w-7 p-0 text-slate-400 hover:text-slate-700"
+                                title="Cancel Request"
+                              >
+                                <Ban className="h-3.5 w-3.5" />
+                              </Button>
+                            )}
                           </div>
                         ) : (
                           <span className="text-[11px] text-slate-400">
@@ -356,21 +382,27 @@ export function StaffLeaveManagement({ teachers }: StaffLeaveManagementProps) {
             <DialogDescription>Submit a leave application for a staff member.</DialogDescription>
           </DialogHeader>
           <form onSubmit={handleApplySubmit} className="space-y-4">
-            <div className="space-y-1.5">
-              <Label className="text-xs font-semibold">Staff Member</Label>
-              <Select value={formState.staffId} onValueChange={(v) => setFormState((s) => ({ ...s, staffId: v }))}>
-                <SelectTrigger className="h-10 text-xs">
-                  <SelectValue placeholder="Select staff member" />
-                </SelectTrigger>
-                <SelectContent>
-                  {teachers.map((t) => (
-                    <SelectItem key={t.id} value={t.id}>
-                      {t.name} ({(t as any).employeeCode || t.id})
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+            {canApplyForOthers ? (
+              <div className="space-y-1.5">
+                <Label className="text-xs font-semibold">Staff Member</Label>
+                <Select value={formState.staffId} onValueChange={(v) => setFormState((s) => ({ ...s, staffId: v }))}>
+                  <SelectTrigger className="h-10 text-xs">
+                    <SelectValue placeholder="Select staff member" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {teachers.map((t) => (
+                      <SelectItem key={t.id} value={t.id}>
+                        {t.name} ({(t as any).employeeCode || t.id})
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            ) : (
+              <div className="rounded-lg bg-slate-50 border border-slate-200 px-3 py-2 text-xs text-slate-600">
+                Submitting leave request for your own staff profile.
+              </div>
+            )}
 
             <div className="space-y-1.5">
               <Label className="text-xs font-semibold">Leave Type</Label>
@@ -475,6 +507,7 @@ export function StaffLeaveManagement({ teachers }: StaffLeaveManagementProps) {
         </DialogContent>
       </Dialog>
       </TabsContent>
+      )}
     </Tabs>
   );
 }

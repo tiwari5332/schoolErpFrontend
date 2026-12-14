@@ -1,9 +1,51 @@
-import axios, { AxiosInstance, AxiosResponse, AxiosError } from 'axios';
+import axios, { AxiosInstance, AxiosResponse, AxiosError, InternalAxiosRequestConfig } from 'axios';
 import { ENV } from '../config/env';
 import useAppStore from '../store';
-import { getStoredAuthToken, clearAuthSession, AUTH_TOKEN_KEY } from '../utils/authStorage';
+import {
+  getStoredAuthToken,
+  getStoredRefreshToken,
+  setStoredAuthToken,
+  setStoredRefreshToken,
+  clearAuthSession,
+  AUTH_TOKEN_KEY,
+} from '../utils/authStorage';
 
 export { AUTH_TOKEN_KEY };
+
+let refreshPromise: Promise<string | null> | null = null;
+
+async function attemptSingleFlightRefresh(baseURL: string): Promise<string | null> {
+  const refreshToken = getStoredRefreshToken();
+  if (!refreshToken) return null;
+  if (refreshPromise) return refreshPromise;
+
+  refreshPromise = axios
+    .post<any>(
+      `${baseURL.replace(/\/+$/, '')}/auth/refresh`,
+      { refreshToken },
+      { headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, timeout: 10000 },
+    )
+    .then((res) => {
+      const payload = res.data?.data || res.data || {};
+      const newAccess = payload.accessToken || payload.token;
+      const newRefresh = payload.refreshToken;
+      if (!newAccess) return null;
+      const rememberMe = typeof window !== 'undefined' && Boolean(localStorage.getItem(AUTH_TOKEN_KEY));
+      setStoredAuthToken(newAccess, rememberMe);
+      if (newRefresh) setStoredRefreshToken(newRefresh, rememberMe);
+      const store = useAppStore.getState();
+      if (store.user) {
+        store.setSession(newAccess, store.user, rememberMe, { refreshToken: newRefresh });
+      }
+      return String(newAccess);
+    })
+    .catch(() => null)
+    .finally(() => {
+      refreshPromise = null;
+    });
+
+  return refreshPromise;
+}
 
 export const httpClient: AxiosInstance = axios.create({
   baseURL: ENV.API_BASE_URL,
@@ -93,7 +135,7 @@ httpClient.interceptors.response.use(
     }
     return response;
   },
-  (error: AxiosError<{ success?: boolean; error?: { code?: string; message?: string } | string; message?: string; [key: string]: any }>) => {
+  async (error: AxiosError<{ success?: boolean; error?: { code?: string; message?: string } | string; message?: string; [key: string]: any }>) => {
     if (axios.isCancel(error) || error.code === 'ERR_CANCELED') {
       const cancelErr = new Error('Request cancelled');
       (cancelErr as any).isCancelled = true;
@@ -108,6 +150,8 @@ httpClient.interceptors.response.use(
     } else if (error.response) {
       const status = error.response.status;
       const data = error.response.data;
+      const origConfig = error.config as (InternalAxiosRequestConfig & { _retry?: boolean }) | undefined;
+      const reqUrl = String(origConfig?.url || '');
 
       // Extract error message per backend API contract (response?.error?.message)
       if (data && typeof data === 'object') {
@@ -128,26 +172,40 @@ httpClient.interceptors.response.use(
           window.location.pathname.includes('/forgot-password') ||
           window.location.pathname.includes('/reset-password'));
 
-      // Auto-logout on 401 (Unauthorized) or 403 (Forbidden) only for active session routes
-      if ((status === 401 || status === 403) && !isAuthRoute) {
-        console.warn(`[httpClient] Received status ${status}. Clearing session and auto-logging out.`);
+      const isAuthEndpoint =
+        reqUrl.includes('/auth/login') ||
+        reqUrl.includes('/auth/refresh') ||
+        reqUrl.includes('/auth/2fa/challenge') ||
+        reqUrl.includes('/public/');
 
+      // Attempt single-flight refresh on 401 before clearing session; never auto-logout on 403
+      if (status === 401 && !isAuthRoute && !isAuthEndpoint) {
+        if (origConfig && !origConfig._retry) {
+          origConfig._retry = true;
+          const refreshedAccess = await attemptSingleFlightRefresh(origConfig.baseURL || ENV.API_BASE_URL);
+          if (refreshedAccess) {
+            origConfig.headers.set('Authorization', `Bearer ${refreshedAccess}`);
+            return httpClient(origConfig);
+          }
+        }
+
+        console.warn('[httpClient] Received 401 and token refresh unavailable/failed. Logging out.');
         try {
           useAppStore.getState().clearSession();
           clearAuthSession();
           inFlightGetMap.clear();
           responseCacheMap.clear();
         } catch (e) {
-          console.warn('[httpClient] Error clearing auth session on 401/403', e);
+          console.warn('[httpClient] Error clearing auth session on 401', e);
         }
 
-        errorMessage = status === 401
-          ? 'Session expired or unauthorized. Logging out...'
-          : 'Access forbidden (403). Logging out...';
+        errorMessage = 'Session expired or unauthorized. Logging out...';
 
         if (typeof window !== 'undefined') {
           window.location.href = '/login';
         }
+      } else if (status === 403 && errorMessage === 'An unexpected error occurred. Please try again.') {
+        errorMessage = 'You do not have permission to perform this action.';
       } else if (status === 404 && errorMessage === 'An unexpected error occurred. Please try again.') {
         errorMessage = 'Requested resource or API endpoint was not found.';
       } else if (status >= 500 && errorMessage === 'An unexpected error occurred. Please try again.') {

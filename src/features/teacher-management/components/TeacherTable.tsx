@@ -4,9 +4,10 @@ import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { Eye, Edit, Trash2, Inbox, CreditCard, KeyRound } from "lucide-react";
-import { useAppStore } from "@/store";
+import { Eye, Edit, Trash2, Inbox, CreditCard, KeyRound, UserCog } from "lucide-react";
+import { usePermission } from "@/shared/hooks/usePermission";
 import { StaffResetPasswordModal } from "./StaffResetPasswordModal";
+import { StaffLifecycleStatusModal } from "./StaffLifecycleStatusModal";
 import { 
   Pagination, 
   PaginationContent, 
@@ -30,11 +31,12 @@ export function TeacherTable({ teachers = [], onViewTeacher, onEditTeacher, onDe
   const [currentPage, setCurrentPage] = useState(1);
   const [idCardTeacher, setIdCardTeacher] = useState<Teacher | null>(null);
   const [resetPasswordTeacher, setResetPasswordTeacher] = useState<Teacher | null>(null);
-  const currentUser = useAppStore((s) => s.user);
-  const roleKey = String(currentUser?.roleKey || currentUser?.role || '').toUpperCase();
-  const isSchoolAdmin =
-    Boolean(currentUser?.isPlatformOwner) ||
-    ['PLATFORM_OWNER', 'SUPER_ADMIN', 'ADMIN', 'SCHOOL_ADMIN'].includes(roleKey);
+  const [statusTeacher, setStatusTeacher] = useState<Teacher | null>(null);
+  const { can } = usePermission();
+  const canEditStaff = can('staff.update');
+  const canDeleteStaff = can('staff.delete');
+  const canResetPassword = can('users.manage');
+  const canViewIdCard = can('staff.view');
   const itemsPerPage = 8;
 
   const totalPages = Math.max(1, Math.ceil(safeTeachers.length / itemsPerPage));
@@ -152,10 +154,28 @@ export function TeacherTable({ teachers = [], onViewTeacher, onEditTeacher, onDe
                       <div className="text-xs font-medium text-slate-900">{teacher.experience || '—'}</div>
                     </TableCell>
                     <TableCell>
-                      <Badge variant={teacher.status === 'Active' ? 'default' : 'secondary'} 
-                             className={teacher.status === 'Active' ? 'bg-emerald-50 text-emerald-700 border-emerald-200 text-xs' : 'bg-amber-50 text-amber-700 border-amber-200 text-xs'}>
-                        {teacher.status || 'Active'}
-                      </Badge>
+                      {(() => {
+                        const rawSt = String((teacher as any).rawStatus || teacher.status || 'ACTIVE').toUpperCase();
+                        const badgeClass =
+                          rawSt === 'ACTIVE'
+                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200 text-xs'
+                            : rawSt === 'ON_LEAVE' || rawSt === 'ON LEAVE'
+                              ? 'bg-amber-50 text-amber-700 border-amber-200 text-xs'
+                              : 'bg-rose-50 text-rose-700 border-rose-200 text-xs';
+                        const label =
+                          rawSt === 'RESIGNED'
+                            ? 'Resigned'
+                            : rawSt === 'TERMINATED'
+                              ? 'Terminated'
+                              : rawSt === 'ON_LEAVE'
+                                ? 'On Leave'
+                                : teacher.status || 'Active';
+                        return (
+                          <Badge variant="outline" className={badgeClass}>
+                            {label}
+                          </Badge>
+                        );
+                      })()}
                     </TableCell>
                     <TableCell className="text-right pr-6">
                       <div className="flex justify-end gap-1">
@@ -168,25 +188,40 @@ export function TeacherTable({ teachers = [], onViewTeacher, onEditTeacher, onDe
                         >
                           <Eye className="h-4 w-4" />
                         </Button>
-                        <Button 
-                          variant="ghost" 
-                          size="sm" 
-                          className="h-8 w-8 p-0 hover:bg-emerald-50 text-emerald-600 rounded-lg transition-all"
-                          onClick={() => setIdCardTeacher(teacher)}
-                          title="Staff ID Card"
-                        >
-                          <CreditCard className="h-4 w-4" />
-                        </Button>
-                        <Button 
-                          variant="ghost" 
-                          size="sm" 
-                          className="h-8 w-8 p-0 hover:bg-cyan-50 text-cyan-600 rounded-lg transition-all"
-                          onClick={() => onEditTeacher(teacher)}
-                          title="Edit Teacher"
-                        >
-                          <Edit className="h-4 w-4" />
-                        </Button>
-                        {isSchoolAdmin && (
+                        {canViewIdCard && (
+                          <Button 
+                            variant="ghost" 
+                            size="sm" 
+                            className="h-8 w-8 p-0 hover:bg-emerald-50 text-emerald-600 rounded-lg transition-all"
+                            onClick={() => setIdCardTeacher(teacher)}
+                            title="Staff ID Card"
+                          >
+                            <CreditCard className="h-4 w-4" />
+                          </Button>
+                        )}
+                        {canEditStaff && (
+                          <Button 
+                            variant="ghost" 
+                            size="sm" 
+                            className="h-8 w-8 p-0 hover:bg-cyan-50 text-cyan-600 rounded-lg transition-all"
+                            onClick={() => onEditTeacher(teacher)}
+                            title="Edit Staff Profile"
+                          >
+                            <Edit className="h-4 w-4" />
+                          </Button>
+                        )}
+                        {canEditStaff && (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="h-8 w-8 p-0 hover:bg-purple-50 text-purple-600 rounded-lg transition-all"
+                            onClick={() => setStatusTeacher(teacher)}
+                            title="Update Lifecycle Status"
+                          >
+                            <UserCog className="h-4 w-4" />
+                          </Button>
+                        )}
+                        {canResetPassword && (
                           <Button
                             variant="ghost"
                             size="sm"
@@ -197,15 +232,17 @@ export function TeacherTable({ teachers = [], onViewTeacher, onEditTeacher, onDe
                             <KeyRound className="h-4 w-4" />
                           </Button>
                         )}
-                        <Button 
-                          variant="ghost" 
-                          size="sm" 
-                          className="h-8 w-8 p-0 hover:bg-rose-50 text-rose-600 rounded-lg transition-all"
-                          onClick={() => onDeleteTeacher(teacher)}
-                          title="Delete Teacher"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </Button>
+                        {canDeleteStaff && (
+                          <Button 
+                            variant="ghost" 
+                            size="sm" 
+                            className="h-8 w-8 p-0 hover:bg-rose-50 text-rose-600 rounded-lg transition-all"
+                            onClick={() => onDeleteTeacher(teacher)}
+                            title="Delete Staff"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
+                        )}
                       </div>
                     </TableCell>
                   </TableRow>
@@ -262,6 +299,13 @@ export function TeacherTable({ teachers = [], onViewTeacher, onEditTeacher, onDe
           if (!open) setResetPasswordTeacher(null);
         }}
         staff={resetPasswordTeacher}
+      />
+      <StaffLifecycleStatusModal
+        open={Boolean(statusTeacher)}
+        onOpenChange={(open) => {
+          if (!open) setStatusTeacher(null);
+        }}
+        staff={statusTeacher}
       />
     </Card>
   );

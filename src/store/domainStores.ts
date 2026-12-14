@@ -140,9 +140,38 @@ export const useSchoolStore = create<SchoolStoreState>((set, get) => ({
     if (!force && s.meLoaded && s.meContext) return s.meContext;
     if (!force && inFlightMe) return inFlightMe;
     inFlightMe = import('@/api/httpClient')
-      .then(({ dedupedGet }) => dedupedGet<any>('/me'))
-      .then((res) => {
+      .then(({ dedupedGet }) => dedupedGet<any>('/auth/me'))
+      .then(async (res) => {
         const data = res.data?.data || res.data || null;
+        if (data && typeof data === 'object') {
+          const permissions = Array.isArray(data.permissions) ? data.permissions : [];
+          const meUser = data.user || null;
+          const tenant = data.tenant || null;
+          const { useAppStore } = await import('./index');
+          const storeState = useAppStore.getState();
+          const rememberMe =
+            typeof window !== 'undefined' && Boolean(localStorage.getItem('auth_token'));
+          if (meUser && storeState.token) {
+            storeState.setSession(
+              storeState.token,
+              {
+                ...(storeState.user || {}),
+                ...meUser,
+                role: meUser.roleName || meUser.roleKey || storeState.user?.role,
+                schoolName: tenant?.name || storeState.user?.schoolName,
+                permissions,
+              },
+              rememberMe,
+              { permissions },
+            );
+          } else if (Array.isArray(data.permissions)) {
+            storeState.setPermissions(permissions, rememberMe);
+          }
+          if (data.activeSession?.id && !storeState.selectedSessionId) {
+            storeState.setSelectedSessionId(data.activeSession.id);
+            storeState.setSelectedSession(data.activeSession);
+          }
+        }
         set({ meContext: data, meLoaded: true, lastFetchedAt: Date.now() });
         return data;
       })

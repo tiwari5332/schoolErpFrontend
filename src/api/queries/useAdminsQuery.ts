@@ -32,7 +32,8 @@ export function useCreateAdmin() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (newAdmin: Omit<AdminDTO, 'id'>) => adminService.createAdmin(newAdmin),
+    mutationFn: (newAdmin: { name: string; email: string; phone?: string; roleId: string }) =>
+      adminService.createAdmin(newAdmin),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['admins'] });
       queryClient.invalidateQueries({ queryKey: queryKeys.auth.all });

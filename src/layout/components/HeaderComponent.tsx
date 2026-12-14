@@ -36,9 +36,13 @@ import {
   Wallet,
   CheckSquare,
   Sparkles,
+  Banknote,
 } from "lucide-react";
 import { LocalStorageSync } from "../../services/LocalStorageSync";
 import { SessionDropdown, NotCurrentSessionBanner } from "../../features/academic-sessions";
+import { ROUTES } from "@/shared/constants/routes";
+import { ROUTE_PERMISSIONS } from "@/shared/utils/permissions";
+import { usePermission } from "@/shared/hooks/usePermission";
 
 function getGreeting(): string {
   const hours = new Date().getHours();
@@ -72,20 +76,30 @@ function NotificationIcon({ type }: { type: Notification["type"] }) {
   );
 }
 
-const QUICK_NAV_ITEMS = [
-  { title: "Dashboard Overview", category: "Navigation", path: "/admin", icon: BookOpen },
-  { title: "Student Management (Student 360)", category: "Navigation", path: "/admin/students", icon: GraduationCap },
-  { title: "Faculty & Staff Directory", category: "Navigation", path: "/admin/teachers", icon: Users },
-  { title: "Daily Attendance Console", category: "Navigation", path: "/admin/attendance", icon: CheckSquare },
-  { title: "Examinations, Marks & Report Cards", category: "Academics", path: "/admin/exams", icon: BookOpen },
-  { title: "Fee Management & Collections", category: "Navigation", path: "/admin/fees", icon: Wallet },
-  { title: "Schedule & Master Timetable", category: "Navigation", path: "/admin/schedule", icon: Calendar },
-  { title: "Communication Hub & Circulars", category: "Navigation", path: "/admin/communication", icon: Bell },
-  { title: "Reports & Compliance Center", category: "Navigation", path: "/admin/reports", icon: FileSpreadsheet },
-  { title: "Bulk Upload Engine", category: "Tools", path: "/admin/bulk-upload", icon: UploadCloud },
-  { title: "Parent Portal (Live View)", category: "Portals", path: "/portal", icon: ExternalLink },
-  { title: "Student Portal (Live View)", category: "Portals", path: "/portal/student", icon: ExternalLink },
-  { title: "Administrators & RBAC Matrix", category: "Security", path: "/admin/admins", icon: Settings },
+interface QuickNavItem {
+  title: string;
+  category: string;
+  path: string;
+  icon: any;
+  permissions?: readonly string[];
+  portalRoles?: readonly string[];
+}
+
+const QUICK_NAV_ITEMS: QuickNavItem[] = [
+  { title: "Dashboard Overview", category: "Navigation", path: ROUTES.ADMIN_DASHBOARD, icon: BookOpen, permissions: ROUTE_PERMISSIONS.DASHBOARD },
+  { title: "HR & Payroll Console", category: "HR & Payroll", path: ROUTES.HR_PAYROLL, icon: Banknote, permissions: ROUTE_PERMISSIONS.HR_PAYROLL },
+  { title: "Student Management (Student 360)", category: "Navigation", path: ROUTES.STUDENTS, icon: GraduationCap, permissions: ROUTE_PERMISSIONS.STUDENTS },
+  { title: "Faculty & Staff Directory", category: "Navigation", path: ROUTES.TEACHERS, icon: Users, permissions: ROUTE_PERMISSIONS.TEACHERS },
+  { title: "Daily Attendance Console", category: "Navigation", path: ROUTES.ATTENDANCE, permissions: ROUTE_PERMISSIONS.ATTENDANCE, icon: CheckSquare },
+  { title: "Examinations, Marks & Report Cards", category: "Academics", path: ROUTES.EXAMS, icon: BookOpen, permissions: ROUTE_PERMISSIONS.EXAMS },
+  { title: "Fee Management & Collections", category: "Navigation", path: ROUTES.FEES, icon: Wallet, permissions: ROUTE_PERMISSIONS.FEES },
+  { title: "Schedule & Master Timetable", category: "Navigation", path: ROUTES.SCHEDULE, icon: Calendar, permissions: ROUTE_PERMISSIONS.SCHEDULE },
+  { title: "Communication Hub & Circulars", category: "Navigation", path: ROUTES.COMMUNICATION, icon: Bell, permissions: ROUTE_PERMISSIONS.COMMUNICATION },
+  { title: "Reports & Compliance Center", category: "Navigation", path: ROUTES.REPORTS, icon: FileSpreadsheet, permissions: ROUTE_PERMISSIONS.REPORTS },
+  { title: "Bulk Upload Engine", category: "Tools", path: ROUTES.BULK_UPLOAD, icon: UploadCloud, permissions: ROUTE_PERMISSIONS.BULK_UPLOAD },
+  { title: "Parent Portal (Live View)", category: "Portals", path: ROUTES.PARENT_PORTAL, icon: ExternalLink, portalRoles: ["PARENT"] },
+  { title: "Student Portal (Live View)", category: "Portals", path: ROUTES.STUDENT_PORTAL, icon: ExternalLink, portalRoles: ["STUDENT"] },
+  { title: "Administrators & RBAC Matrix", category: "Security", path: ROUTES.ADMINS, icon: Settings, permissions: ROUTE_PERMISSIONS.ADMINS },
 ];
 
 export function DashboardHeader() {
@@ -93,6 +107,11 @@ export function DashboardHeader() {
   const navigate = useNavigate();
   const user = useAppStore((s) => s.user);
   const clearSession = useAppStore((s) => s.clearSession);
+  const { can, canAny, isSuperAdmin, roleKey, roleName } = usePermission();
+  const canViewSettings = canAny(ROUTE_PERMISSIONS.SETTINGS);
+  const canViewAcademic = can('academic.view');
+  const canViewStudents = can('students.view');
+  const canViewStaff = can('staff.view');
 
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [isNotifOpen, setIsNotifOpen] = useState(false);
@@ -105,11 +124,13 @@ export function DashboardHeader() {
 
   const savedProfile = LocalStorageSync.get<{ name?: string }>("edu_trio_admin_profile");
   const profileName = user?.name || savedProfile?.name || "Admin";
-  const roleLabel = user?.roleName || user?.role || "Administrator";
+  const roleLabel = roleName || user?.roleName || user?.role || "Administrator";
 
   useEffect(() => {
     const controller = new AbortController();
-    useSchoolStore.getState().fetchSchoolProfileOnce().catch(() => {});
+    if (canViewSettings) {
+      useSchoolStore.getState().fetchSchoolProfileOnce().catch(() => {});
+    }
 
     httpClient
       .get<any>("/api/notifications", { params: { pageSize: 20 }, signal: controller.signal })
@@ -136,7 +157,7 @@ export function DashboardHeader() {
       });
 
     return () => controller.abort();
-  }, [location.pathname]);
+  }, [location.pathname, canViewSettings]);
 
   useEffect(() => {
     const q = searchQuery.trim();
@@ -151,11 +172,15 @@ export function DashboardHeader() {
           if (controller.signal.aborted) return;
           const data = res.data?.data || res.data;
           const mapped: Array<{ title: string; category: string; path: string; icon: any }> = [];
-          for (const st of data?.students || []) {
-            mapped.push({ title: st.title, category: "Students", path: "/admin/students", icon: User });
+          if (canViewStudents) {
+            for (const st of data?.students || []) {
+              mapped.push({ title: st.title, category: "Students", path: ROUTES.STUDENTS, icon: User });
+            }
           }
-          for (const sf of data?.staff || []) {
-            mapped.push({ title: sf.title, category: "Staff", path: "/admin/teachers", icon: User });
+          if (canViewStaff) {
+            for (const sf of data?.staff || []) {
+              mapped.push({ title: sf.title, category: "Staff", path: ROUTES.TEACHERS, icon: User });
+            }
           }
           setDynamicResults(mapped);
         })
@@ -169,7 +194,7 @@ export function DashboardHeader() {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [searchQuery, isSearchOpen]);
+  }, [searchQuery, isSearchOpen, canViewStudents, canViewStaff]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -209,7 +234,17 @@ export function DashboardHeader() {
       .join("")
       .toUpperCase() || "AD";
 
-  const filteredNav = QUICK_NAV_ITEMS.filter(
+  const permittedQuickNav = QUICK_NAV_ITEMS.filter((item) => {
+    if (item.portalRoles) {
+      return isSuperAdmin || item.portalRoles.includes(roleKey);
+    }
+    if (item.permissions) {
+      return canAny(item.permissions);
+    }
+    return true;
+  });
+
+  const filteredNav = permittedQuickNav.filter(
     (item) =>
       !searchQuery ||
       item.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -229,7 +264,7 @@ export function DashboardHeader() {
                 {getGreeting()}, <span className="text-indigo-600 font-bold">{profileName}</span>
               </h1>
             </div>
-            <NotCurrentSessionBanner />
+            {canViewAcademic && <NotCurrentSessionBanner />}
           </div>
 
           <div className="flex items-center gap-2 sm:gap-4 shrink-0">
@@ -244,7 +279,7 @@ export function DashboardHeader() {
               </kbd>
             </button>
 
-            <SessionDropdown />
+            {canViewAcademic && <SessionDropdown />}
 
             <DropdownMenu open={isNotifOpen} onOpenChange={setIsNotifOpen}>
               <DropdownMenuTrigger asChild>
@@ -353,10 +388,12 @@ export function DashboardHeader() {
                   <User className="h-4 w-4 text-slate-500" />
                   My Profile
                 </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => navigate("/admin/settings")} className="gap-2 rounded-xl cursor-pointer">
-                  <Settings className="h-4 w-4 text-slate-500" />
-                  School Settings
-                </DropdownMenuItem>
+                {canViewSettings && (
+                  <DropdownMenuItem onClick={() => navigate("/admin/settings")} className="gap-2 rounded-xl cursor-pointer">
+                    <Settings className="h-4 w-4 text-slate-500" />
+                    School Settings
+                  </DropdownMenuItem>
+                )}
                 <DropdownMenuSeparator />
                 <DropdownMenuItem
                   onClick={() => {

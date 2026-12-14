@@ -24,6 +24,9 @@ export const useAppStore = create<AppStoreState>()(
       partialize: (state) => ({
         token: state.token,
         user: state.user,
+        permissions: state.permissions,
+        mustChangePassword: state.mustChangePassword,
+        passwordChangeDeadline: state.passwordChangeDeadline,
         isAuthenticated: state.isAuthenticated,
         selectedSessionId: state.selectedSessionId,
         selectedSession: state.selectedSession,
@@ -65,8 +68,14 @@ export const useAuthSession = () =>
     useShallow((state) => ({
       token: state.token,
       user: state.user,
+      permissions: state.permissions,
+      mustChangePassword: state.mustChangePassword,
+      passwordChangeDeadline: state.passwordChangeDeadline,
       isAuthenticated: state.isAuthenticated,
       setSession: state.setSession,
+      setPermissions: state.setPermissions,
+      setMustChangePassword: state.setMustChangePassword,
+      updateUser: state.updateUser,
       clearSession: state.clearSession,
     }))
   );

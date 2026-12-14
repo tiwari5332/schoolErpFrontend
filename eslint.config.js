@@ -7,7 +7,7 @@ import importPlugin from 'eslint-plugin-import'
 import unusedImports from 'eslint-plugin-unused-imports'
 
 export default [
-  { ignores: ['dist', 'tests/storeAndOptimization.bundle.mjs'] },
+  { ignores: ['dist', 'tests/*.bundle.mjs'] },
   {
     files: ['**/*.{js,jsx,ts,tsx}'],
     languageOptions: {

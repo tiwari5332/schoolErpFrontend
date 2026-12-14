@@ -3,6 +3,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { queryKeys } from '../../../api/queryKeys';
 import sessionService from '../../../api/services/sessionService';
 import { useAuthSession, useSessionStore } from '../../../store';
+import { hasPermission } from '../../../shared/utils/permissions';
 import { toast } from '../../../components/ui/Toast';
 import {
   AcademicSession,
@@ -52,10 +53,13 @@ export function useCurrentUserQuery() {
  * Returns sessions sorted newest first.
  */
 export function useSessions() {
+  const { user, permissions } = useAuthSession();
+  const canViewSessions = hasPermission(user, permissions, 'academic.view');
   const query = useQuery<AcademicSession[]>({
     queryKey: queryKeys.sessions.list(),
     queryFn: () => sessionService.getAcademicSessions(),
     staleTime: SESSIONS_STALE_TIME,
+    enabled: canViewSessions,
   });
 
   const sortedSessions = useMemo(() => {

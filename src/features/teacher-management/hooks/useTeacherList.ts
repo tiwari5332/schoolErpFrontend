@@ -6,17 +6,24 @@ import {
   useUpdateTeacher,
   useDeleteTeacher
 } from '../../../api/queries/useTeachersQuery';
+import { usePermission } from '@/shared/hooks/usePermission';
+import { toast } from '@/components/ui/Toast';
 
 export function useTeacherList() {
+  const { can } = usePermission();
+  const canViewStaff = can('staff.view');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedDepartment, setSelectedDepartment] = useState('all');
   const [selectedStatus, setSelectedStatus] = useState('all');
   const [activeTab, setActiveTab] = useState('employee-list');
 
-  const { teachers, isLoading } = useTeachersList({
-    search: searchQuery,
-    department: selectedDepartment !== 'all' ? selectedDepartment : undefined,
-  });
+  const { teachers, isLoading } = useTeachersList(
+    {
+      search: searchQuery,
+      department: selectedDepartment !== 'all' ? selectedDepartment : undefined,
+    },
+    { enabled: canViewStaff },
+  );
 
   const createTeacherMutation = useCreateTeacher();
   const updateTeacherMutation = useUpdateTeacher();
@@ -91,14 +98,20 @@ export function useTeacherList() {
     setIsFormOpen(true);
   };
 
-  const handleFormSave = (teacherData: Teacher) => {
-    if (editCandidate) {
-      updateTeacherMutation.mutate({ id: teacherData.id, updates: teacherData as any });
-    } else {
-      createTeacherMutation.mutate(teacherData as any);
+  const handleFormSave = async (teacherData: Teacher) => {
+    try {
+      if (editCandidate) {
+        await updateTeacherMutation.mutateAsync({ id: teacherData.id, updates: teacherData as any });
+        toast.success(`Updated ${teacherData.name} successfully.`);
+      } else {
+        await createTeacherMutation.mutateAsync(teacherData as any);
+        toast.success(`Onboarded ${teacherData.name} successfully.`);
+      }
+      setIsFormOpen(false);
+      setEditCandidate(null);
+    } catch (err: any) {
+      toast.error(err?.response?.data?.error?.message || err?.message || 'Failed to save staff profile.');
     }
-    setIsFormOpen(false);
-    setEditCandidate(null);
   };
 
   const handleDeleteClick = (teacher: Teacher) => {

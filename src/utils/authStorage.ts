@@ -1,5 +1,9 @@
 export const AUTH_TOKEN_KEY = 'auth_token';
 export const ALT_AUTH_TOKEN_KEY = 'authToken';
+export const REFRESH_TOKEN_KEY = 'refresh_token';
+export const PERMISSIONS_KEY = 'user_permissions';
+export const MUST_CHANGE_PASSWORD_KEY = 'must_change_password';
+export const PASSWORD_DEADLINE_KEY = 'password_change_deadline';
 export const REMEMBER_ME_KEY = 'remember_me';
 export const REMEMBERED_EMAIL_KEY = 'remembered_email';
 export const REMEMBERED_TENANT_ID_KEY = 'remembered_tenant_id';
@@ -131,6 +135,106 @@ export const setRememberedTenantId = (tenantId: string, rememberMe: boolean = tr
   }
 };
 
+export const getStoredRefreshToken = (): string | null => {
+  try {
+    return localStorage.getItem(REFRESH_TOKEN_KEY) || sessionStorage.getItem(REFRESH_TOKEN_KEY);
+  } catch {
+    return null;
+  }
+};
+
+export const setStoredRefreshToken = (token: string | null, rememberMe: boolean = true) => {
+  try {
+    if (!token) {
+      localStorage.removeItem(REFRESH_TOKEN_KEY);
+      sessionStorage.removeItem(REFRESH_TOKEN_KEY);
+      return;
+    }
+    if (rememberMe) {
+      localStorage.setItem(REFRESH_TOKEN_KEY, token);
+      sessionStorage.removeItem(REFRESH_TOKEN_KEY);
+    } else {
+      sessionStorage.setItem(REFRESH_TOKEN_KEY, token);
+      localStorage.removeItem(REFRESH_TOKEN_KEY);
+    }
+  } catch (e) {
+    console.warn('[authStorage] Error setting refresh token:', e);
+  }
+};
+
+export const getStoredPermissions = (): string[] => {
+  try {
+    const raw = localStorage.getItem(PERMISSIONS_KEY) || sessionStorage.getItem(PERMISSIONS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((p) => typeof p === 'string') : [];
+  } catch {
+    return [];
+  }
+};
+
+export const setStoredPermissions = (permissions: string[], rememberMe: boolean = true) => {
+  try {
+    const clean = Array.isArray(permissions) ? permissions.filter((p) => typeof p === 'string') : [];
+    const str = JSON.stringify(clean);
+    if (rememberMe) {
+      localStorage.setItem(PERMISSIONS_KEY, str);
+      sessionStorage.removeItem(PERMISSIONS_KEY);
+    } else {
+      sessionStorage.setItem(PERMISSIONS_KEY, str);
+      localStorage.removeItem(PERMISSIONS_KEY);
+    }
+  } catch (e) {
+    console.warn('[authStorage] Error setting permissions:', e);
+  }
+};
+
+export const getStoredMustChangePassword = (): boolean => {
+  try {
+    return (
+      localStorage.getItem(MUST_CHANGE_PASSWORD_KEY) === 'true' ||
+      sessionStorage.getItem(MUST_CHANGE_PASSWORD_KEY) === 'true'
+    );
+  } catch {
+    return false;
+  }
+};
+
+export const getStoredPasswordDeadline = (): string | null => {
+  try {
+    return localStorage.getItem(PASSWORD_DEADLINE_KEY) || sessionStorage.getItem(PASSWORD_DEADLINE_KEY);
+  } catch {
+    return null;
+  }
+};
+
+export const setStoredMustChangePassword = (
+  val: boolean,
+  rememberMe: boolean = true,
+  deadline?: string | null,
+) => {
+  try {
+    if (!val) {
+      localStorage.removeItem(MUST_CHANGE_PASSWORD_KEY);
+      sessionStorage.removeItem(MUST_CHANGE_PASSWORD_KEY);
+      localStorage.removeItem(PASSWORD_DEADLINE_KEY);
+      sessionStorage.removeItem(PASSWORD_DEADLINE_KEY);
+      return;
+    }
+    if (rememberMe) {
+      localStorage.setItem(MUST_CHANGE_PASSWORD_KEY, 'true');
+      sessionStorage.removeItem(MUST_CHANGE_PASSWORD_KEY);
+      if (deadline) localStorage.setItem(PASSWORD_DEADLINE_KEY, deadline);
+    } else {
+      sessionStorage.setItem(MUST_CHANGE_PASSWORD_KEY, 'true');
+      localStorage.removeItem(MUST_CHANGE_PASSWORD_KEY);
+      if (deadline) sessionStorage.setItem(PASSWORD_DEADLINE_KEY, deadline);
+    }
+  } catch (e) {
+    console.warn('[authStorage] Error setting mustChangePassword flag:', e);
+  }
+};
+
 /**
  * Clears session data (tokens & user info) on logout.
  * Note: Preserves remembered credentials (email & remember_me flag) so prefill works on subsequent logins.
@@ -139,10 +243,18 @@ export const clearAuthSession = () => {
   try {
     localStorage.removeItem(AUTH_TOKEN_KEY);
     localStorage.removeItem(ALT_AUTH_TOKEN_KEY);
+    localStorage.removeItem(REFRESH_TOKEN_KEY);
     localStorage.removeItem(USER_INFO_KEY);
+    localStorage.removeItem(PERMISSIONS_KEY);
+    localStorage.removeItem(MUST_CHANGE_PASSWORD_KEY);
+    localStorage.removeItem(PASSWORD_DEADLINE_KEY);
     sessionStorage.removeItem(AUTH_TOKEN_KEY);
     sessionStorage.removeItem(ALT_AUTH_TOKEN_KEY);
+    sessionStorage.removeItem(REFRESH_TOKEN_KEY);
     sessionStorage.removeItem(USER_INFO_KEY);
+    sessionStorage.removeItem(PERMISSIONS_KEY);
+    sessionStorage.removeItem(MUST_CHANGE_PASSWORD_KEY);
+    sessionStorage.removeItem(PASSWORD_DEADLINE_KEY);
   } catch (e) {
     console.warn('[authStorage] Error clearing auth session:', e);
   }

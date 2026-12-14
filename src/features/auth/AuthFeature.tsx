@@ -5,11 +5,12 @@ import HeaderComponent from '@/components/HeaderComponent';
 import { LoginForm } from './components/LoginForm';
 import { SignUpForm } from './components/SignUpForm';
 import { ForgotPasswordForm } from './components/ForgotPasswordForm';
+import { ForceChangePasswordForm } from './components/ForceChangePasswordForm';
 import ToggleSignupLogin from '@/components/ToggleSignup';
 import { AUTH_TEXT } from './constants';
 
 interface AuthFeatureProps {
-  view?: 'login' | 'signup' | 'forgot-password';
+  view?: 'login' | 'signup' | 'forgot-password' | 'change-password';
 }
 
 export function AuthFeature({ view = 'login' }: AuthFeatureProps) {
@@ -22,6 +23,9 @@ export function AuthFeature({ view = 'login' }: AuthFeatureProps) {
   } else if (view === 'forgot-password') {
     heading = AUTH_TEXT.FORGOT.HEADING;
     subHeading = AUTH_TEXT.FORGOT.SUB_HEADING;
+  } else if (view === 'change-password') {
+    heading = 'Update Your Password';
+    subHeading = 'Set a permanent password to activate your portal session';
   }
 
   const isSignup = view === 'signup';
@@ -51,6 +55,8 @@ export function AuthFeature({ view = 'login' }: AuthFeatureProps) {
             )}
 
             {view === 'forgot-password' && <ForgotPasswordForm />}
+
+            {view === 'change-password' && <ForceChangePasswordForm />}
           </CardContent>
         </Card>
       </div>

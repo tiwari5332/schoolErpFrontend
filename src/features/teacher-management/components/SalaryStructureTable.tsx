@@ -31,6 +31,7 @@ import teacherService, {
 import { queryKeys } from '@/api/queryKeys';
 import { toast } from '@/components/ui/Toast';
 import { SalaryComponentsEditor } from './SalaryComponentsEditor';
+import { usePermission } from '@/shared/hooks/usePermission';
 
 interface SalaryStructureTableProps {
   teachers: Teacher[];
@@ -40,8 +41,15 @@ const formatCurrency = (amount: number) =>
   new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(amount);
 
 export function SalaryStructureTable({ teachers }: SalaryStructureTableProps) {
+  const { can, canAny } = usePermission();
+  const canViewMatrix = can('staff.view');
+  const canEditStaffSalary = canAny(['staff.update', 'hr.settings.manage']);
+  const canViewTemplates = canAny(['payroll.view', 'hr.settings.manage']);
+  const canManageTemplates = can('hr.settings.manage');
+
   const queryClient = useQueryClient();
-  const [subTab, setSubTab] = useState<'matrix' | 'templates'>('matrix');
+  const [subTab, setSubTab] = useState<'matrix' | 'templates'>(() => (canViewMatrix ? 'matrix' : 'templates'));
+  const activeSubTab = subTab === 'matrix' && !canViewMatrix ? 'templates' : subTab === 'templates' && !canViewTemplates ? 'matrix' : subTab;
 
   // Filter & selection state
   const [searchTerm, setSearchTerm] = useState('');
@@ -52,7 +60,9 @@ export function SalaryStructureTable({ teachers }: SalaryStructureTableProps) {
 
   // Templates state
   const [templates, setTemplates] = useState<SalaryTemplateDTO[]>([]);
-  const [loadingTemplates, setLoadingTemplates] = useState(true);
+  const [hasLoadedTemplates, setHasLoadedTemplates] = useState(false);
+  const [manualLoadingTemplates, setManualLoadingTemplates] = useState(false);
+  const loadingTemplates = canViewTemplates && (manualLoadingTemplates || !hasLoadedTemplates);
   const [bulkTemplateId, setBulkTemplateId] = useState('');
   const [bulkEffectiveFrom, setBulkEffectiveFrom] = useState(new Date().toISOString().split('T')[0]);
   const [assigningBulk, setAssigningBulk] = useState(false);
@@ -99,15 +109,20 @@ export function SalaryStructureTable({ teachers }: SalaryStructureTableProps) {
   });
 
   const loadTemplates = () => {
-    setLoadingTemplates(true);
+    if (!canViewTemplates) return;
+    setManualLoadingTemplates(true);
     teacherService
       .getSalaryTemplates()
       .then((list) => setTemplates(Array.isArray(list) ? list : []))
       .catch(() => setTemplates([]))
-      .finally(() => setLoadingTemplates(false));
+      .finally(() => {
+        setHasLoadedTemplates(true);
+        setManualLoadingTemplates(false);
+      });
   };
 
   useEffect(() => {
+    if (!canViewTemplates) return;
     let cancelled = false;
     teacherService
       .getSalaryTemplates()
@@ -118,12 +133,12 @@ export function SalaryStructureTable({ teachers }: SalaryStructureTableProps) {
         if (!cancelled) setTemplates([]);
       })
       .finally(() => {
-        if (!cancelled) setLoadingTemplates(false);
+        if (!cancelled) setHasLoadedTemplates(true);
       });
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [canViewTemplates]);
 
   const enrichedStaff = useMemo(() => {
     return teachers.map((t) => ({
@@ -132,27 +147,44 @@ export function SalaryStructureTable({ teachers }: SalaryStructureTableProps) {
     }));
   }, [teachers]);
 
-  const configuredCount = enrichedStaff.filter((s) => s.comp.isConfigured).length;
-  const unassignedCount = enrichedStaff.length - configuredCount;
-  const totalNetCommitment = enrichedStaff.reduce((sum, s) => sum + (s.comp.isConfigured ? s.comp.netSalary : 0), 0);
+  const { configuredCount, unassignedCount, totalNetCommitment } = useMemo(() => {
+    let configured = 0;
+    let totalNet = 0;
+    for (const row of enrichedStaff) {
+      if (row.comp.isConfigured) {
+        configured += 1;
+        totalNet += row.comp.netSalary;
+      }
+    }
+    return {
+      configuredCount: configured,
+      unassignedCount: enrichedStaff.length - configured,
+      totalNetCommitment: totalNet,
+    };
+  }, [enrichedStaff]);
 
-  const filteredRows = enrichedStaff.filter(({ teacher, comp }) => {
-    if (configFilter === 'CONFIGURED' && !comp.isConfigured) return false;
-    if (configFilter === 'UNASSIGNED' && comp.isConfigured) return false;
-    if (!searchTerm.trim()) return true;
-    const q = searchTerm.toLowerCase();
-    return (
-      teacher.name.toLowerCase().includes(q) ||
-      teacher.id.toLowerCase().includes(q) ||
-      String((teacher as any).employeeCode || '').toLowerCase().includes(q) ||
-      String(teacher.department || '').toLowerCase().includes(q)
-    );
-  });
+  const filteredRows = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    return enrichedStaff.filter(({ teacher, comp }) => {
+      if (configFilter === 'CONFIGURED' && !comp.isConfigured) return false;
+      if (configFilter === 'UNASSIGNED' && comp.isConfigured) return false;
+      if (!q) return true;
+      return (
+        teacher.name.toLowerCase().includes(q) ||
+        teacher.id.toLowerCase().includes(q) ||
+        String((teacher as any).employeeCode || '').toLowerCase().includes(q) ||
+        String(teacher.department || '').toLowerCase().includes(q)
+      );
+    });
+  }, [enrichedStaff, configFilter, searchTerm]);
 
   const totalPages = Math.max(1, Math.ceil(filteredRows.length / itemsPerPage));
   const safePage = Math.min(currentPage, totalPages);
   const startIndex = (safePage - 1) * itemsPerPage;
-  const paginatedRows = filteredRows.slice(startIndex, startIndex + itemsPerPage);
+  const paginatedRows = useMemo(
+    () => filteredRows.slice(startIndex, startIndex + itemsPerPage),
+    [filteredRows, startIndex],
+  );
 
   const toggleStaffSelection = (id: string) => {
     setSelectedStaffIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
@@ -359,20 +391,24 @@ export function SalaryStructureTable({ teachers }: SalaryStructureTableProps) {
         </Card>
       </div>
 
-      <Tabs value={subTab} onValueChange={(v) => setSubTab(v as any)}>
+      <Tabs value={activeSubTab} onValueChange={(v) => setSubTab(v as any)}>
         <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
           <TabsList>
-            <TabsTrigger value="matrix" className="text-xs gap-1.5">
-              <DollarSign className="h-3.5 w-3.5" />
-              Staff Compensation Matrix
-            </TabsTrigger>
-            <TabsTrigger value="templates" className="text-xs gap-1.5">
-              <Layers className="h-3.5 w-3.5" />
-              Pay Grades &amp; Templates ({templates.length})
-            </TabsTrigger>
+            {canViewMatrix && (
+              <TabsTrigger value="matrix" className="text-xs gap-1.5">
+                <DollarSign className="h-3.5 w-3.5" />
+                Staff Compensation Matrix
+              </TabsTrigger>
+            )}
+            {canViewTemplates && (
+              <TabsTrigger value="templates" className="text-xs gap-1.5">
+                <Layers className="h-3.5 w-3.5" />
+                Pay Grades &amp; Templates ({templates.length})
+              </TabsTrigger>
+            )}
           </TabsList>
 
-          {subTab === 'templates' && (
+          {activeSubTab === 'templates' && canManageTemplates && (
             <Button onClick={openNewTemplateModal} size="sm" className="gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs">
               <Plus className="h-4 w-4" />
               Create Pay Grade Template
@@ -381,6 +417,7 @@ export function SalaryStructureTable({ teachers }: SalaryStructureTableProps) {
         </div>
 
         {/* SUB-TAB 1: STAFF COMPENSATION MATRIX */}
+        {canViewMatrix && (
         <TabsContent value="matrix">
           <Card className="border-0 shadow-xl glass-card">
             <CardHeader className="pb-4 border-b border-slate-100 space-y-3">
@@ -416,7 +453,7 @@ export function SalaryStructureTable({ teachers }: SalaryStructureTableProps) {
                 </div>
               </div>
 
-              {selectedStaffIds.length > 0 && (
+              {canManageTemplates && selectedStaffIds.length > 0 && (
                 <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl bg-indigo-50 border border-indigo-200">
                   <div className="flex items-center gap-2 text-xs font-semibold text-indigo-900">
                     <CheckSquare className="h-4 w-4 text-indigo-600" />
@@ -460,13 +497,15 @@ export function SalaryStructureTable({ teachers }: SalaryStructureTableProps) {
                 <Table>
                   <TableHeader className="bg-slate-50">
                     <TableRow className="border-slate-100">
-                      <TableHead className="pl-4 w-10">
-                        <Checkbox
-                          checked={paginatedRows.length > 0 && paginatedRows.every((r) => selectedStaffIds.includes(r.teacher.id))}
-                          onCheckedChange={(c) => toggleSelectPage(Boolean(c))}
-                        />
-                      </TableHead>
-                      <TableHead className="font-medium text-slate-600 text-xs">Employee</TableHead>
+                      {canManageTemplates && (
+                        <TableHead className="pl-4 w-10">
+                          <Checkbox
+                            checked={paginatedRows.length > 0 && paginatedRows.every((r) => selectedStaffIds.includes(r.teacher.id))}
+                            onCheckedChange={(c) => toggleSelectPage(Boolean(c))}
+                          />
+                        </TableHead>
+                      )}
+                      <TableHead className={canManageTemplates ? "font-medium text-slate-600 text-xs" : "pl-6 font-medium text-slate-600 text-xs"}>Employee</TableHead>
                       <TableHead className="font-medium text-slate-600 text-xs">Pay Grade / Mode</TableHead>
                       <TableHead className="font-medium text-slate-600 text-xs text-right">Base Pay</TableHead>
                       <TableHead className="font-medium text-slate-600 text-xs text-right">Allowances</TableHead>
@@ -478,13 +517,15 @@ export function SalaryStructureTable({ teachers }: SalaryStructureTableProps) {
                   <TableBody>
                     {paginatedRows.map(({ teacher, comp }) => (
                       <TableRow key={teacher.id} className="border-slate-100 hover:bg-slate-50/50 transition-colors">
-                        <TableCell className="pl-4">
-                          <Checkbox
-                            checked={selectedStaffIds.includes(teacher.id)}
-                            onCheckedChange={() => toggleStaffSelection(teacher.id)}
-                          />
-                        </TableCell>
-                        <TableCell>
+                        {canManageTemplates && (
+                          <TableCell className="pl-4">
+                            <Checkbox
+                              checked={selectedStaffIds.includes(teacher.id)}
+                              onCheckedChange={() => toggleStaffSelection(teacher.id)}
+                            />
+                          </TableCell>
+                        )}
+                        <TableCell className={canManageTemplates ? '' : 'pl-6'}>
                           <div className="flex items-center gap-3">
                             <Avatar className="h-8 w-8 ring-1 ring-slate-200">
                               <AvatarImage src={teacher.avatar} />
@@ -538,15 +579,19 @@ export function SalaryStructureTable({ teachers }: SalaryStructureTableProps) {
                           {comp.isConfigured ? formatCurrency(comp.netSalary) : <span className="text-xs text-slate-400 font-normal">Pending</span>}
                         </TableCell>
                         <TableCell className="text-right pr-6">
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => openStaffEditor(teacher)}
-                            className="h-7 px-2.5 text-xs text-indigo-600 border-indigo-200 hover:bg-indigo-50"
-                          >
-                            <Edit2 className="h-3.5 w-3.5 mr-1" />
-                            Configure
-                          </Button>
+                          {canEditStaffSalary ? (
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() => openStaffEditor(teacher)}
+                              className="h-7 px-2.5 text-xs text-indigo-600 border-indigo-200 hover:bg-indigo-50"
+                            >
+                              <Edit2 className="h-3.5 w-3.5 mr-1" />
+                              Configure
+                            </Button>
+                          ) : (
+                            <span className="text-[11px] text-slate-400">Read only</span>
+                          )}
                         </TableCell>
                       </TableRow>
                     ))}
@@ -597,8 +642,10 @@ export function SalaryStructureTable({ teachers }: SalaryStructureTableProps) {
             </CardContent>
           </Card>
         </TabsContent>
+        )}
 
         {/* SUB-TAB 2: PAY GRADES & TEMPLATES */}
+        {canViewTemplates && (
         <TabsContent value="templates">
           {loadingTemplates ? (
             <div className="py-12 flex items-center justify-center gap-2 text-xs text-slate-500">
@@ -651,25 +698,28 @@ export function SalaryStructureTable({ teachers }: SalaryStructureTableProps) {
                       ))}
                     </div>
 
-                    <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
-                      <Button variant="outline" size="sm" onClick={() => openEditTemplateModal(tpl)} className="h-7 text-xs gap-1">
-                        <Edit2 className="h-3.5 w-3.5" /> Edit
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => void handleDeleteTemplate(tpl.id)}
-                        className="h-7 text-xs text-rose-600 hover:bg-rose-50 gap-1"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" /> Delete
-                      </Button>
-                    </div>
+                    {canManageTemplates && (
+                      <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+                        <Button variant="outline" size="sm" onClick={() => openEditTemplateModal(tpl)} className="h-7 text-xs gap-1">
+                          <Edit2 className="h-3.5 w-3.5" /> Edit
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => void handleDeleteTemplate(tpl.id)}
+                          className="h-7 text-xs text-rose-600 hover:bg-rose-50 gap-1"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" /> Delete
+                        </Button>
+                      </div>
+                    )}
                   </CardContent>
                 </Card>
               ))}
             </div>
           )}
         </TabsContent>
+        )}
       </Tabs>
 
       {/* PER-STAFF SALARY CONFIGURATION MODAL */}

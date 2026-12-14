@@ -7,10 +7,14 @@ import { useEmployeeStore } from '@/store';
 
 const EMPTY_ARRAY: TeacherDTO[] = [];
 
-export function useTeachersList(filters: TeacherFilterParams = {}) {
+export function useTeachersList(
+  filters: TeacherFilterParams = {},
+  options: { enabled?: boolean } = {},
+) {
   const query = useQuery({
     queryKey: queryKeys.teachers.list(filters),
     staleTime: CACHE_TTL.LIST_DATA,
+    enabled: options.enabled ?? true,
     queryFn: async () => {
       const list = await teacherService.getTeachers(filters);
       useEmployeeStore.getState().setList(list, getCacheScopeKey());

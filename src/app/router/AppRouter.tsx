@@ -1,13 +1,17 @@
 import { lazy, Suspense } from 'react';
 import { createBrowserRouter } from 'react-router-dom';
 import { ROUTES } from './routes';
+import { RequirePermission } from './RequirePermission';
+import { ROUTE_PERMISSIONS } from '@/shared/utils/permissions';
 import AuthPageSkelton from '@/components/Loaders/AuthPageSkelton';
 
 const LoginPage = lazy(() => import('@/pages/LoginPage.tsx'));
 const SignupPage = lazy(() => import('@/pages/SignupPage.tsx'));
 const ForgotPasswordPage = lazy(() => import('@/pages/ForgotPasswordPage.tsx'));
+const ForceChangePasswordPage = lazy(() => import('@/pages/ForceChangePasswordPage.tsx'));
 const AdminLayout = lazy(() => import('@/layout/AdminLayout'));
 const DashboardPage = lazy(() => import('@/pages/DashboardPage.tsx'));
+const HrPayrollPage = lazy(() => import('@/pages/HrPayrollPage.tsx'));
 const StudentsPage = lazy(() => import('@/pages/StudentManagementPage.tsx'));
 const AdmissionsPage = lazy(() => import('@/pages/AdmissionsPage.tsx'));
 const TeachersPage = lazy(() => import('@/pages/TeachersPage.tsx'));
@@ -64,6 +68,14 @@ export const AppRouter = createBrowserRouter([
     ),
   },
   {
+    path: ROUTES.CHANGE_PASSWORD,
+    element: (
+      <Suspense fallback={<AuthPageSkelton />}>
+        <ForceChangePasswordPage />
+      </Suspense>
+    ),
+  },
+  {
     path: '/portal',
     element: (
       <Suspense fallback={<AuthPageSkelton />}>
@@ -89,63 +101,131 @@ export const AppRouter = createBrowserRouter([
     children: [
       {
         index: true,
-        element: <DashboardPage />,
+        element: (
+          <RequirePermission anyOf={ROUTE_PERMISSIONS.DASHBOARD} redirectToResolved>
+            <DashboardPage />
+          </RequirePermission>
+        ),
+      },
+      {
+        path: 'hr-payroll',
+        element: (
+          <RequirePermission anyOf={ROUTE_PERMISSIONS.HR_PAYROLL}>
+            <HrPayrollPage />
+          </RequirePermission>
+        ),
       },
       {
         path: 'attendance',
-        element: <AttendancePage />,
+        element: (
+          <RequirePermission anyOf={ROUTE_PERMISSIONS.ATTENDANCE}>
+            <AttendancePage />
+          </RequirePermission>
+        ),
       },
       {
         path: 'students',
-        element: <StudentsPage />,
+        element: (
+          <RequirePermission anyOf={ROUTE_PERMISSIONS.STUDENTS}>
+            <StudentsPage />
+          </RequirePermission>
+        ),
       },
       {
         path: 'admissions',
-        element: <AdmissionsPage />,
+        element: (
+          <RequirePermission anyOf={ROUTE_PERMISSIONS.ADMISSIONS}>
+            <AdmissionsPage />
+          </RequirePermission>
+        ),
       },
       {
         path: 'teachers',
-        element: <TeachersPage />,
+        element: (
+          <RequirePermission anyOf={ROUTE_PERMISSIONS.TEACHERS}>
+            <TeachersPage />
+          </RequirePermission>
+        ),
       },
       {
         path: 'fees',
-        element: <FeeManagementPage />,
+        element: (
+          <RequirePermission anyOf={ROUTE_PERMISSIONS.FEES}>
+            <FeeManagementPage />
+          </RequirePermission>
+        ),
       },
       {
         path: 'schedule',
-        element: <ScheduleManagementPage />,
+        element: (
+          <RequirePermission anyOf={ROUTE_PERMISSIONS.SCHEDULE}>
+            <ScheduleManagementPage />
+          </RequirePermission>
+        ),
       },
       {
         path: 'communication',
-        element: <CommunicationPage />,
+        element: (
+          <RequirePermission anyOf={ROUTE_PERMISSIONS.COMMUNICATION}>
+            <CommunicationPage />
+          </RequirePermission>
+        ),
       },
       {
         path: 'academic-setup',
-        element: <AcademicSetupPage />,
+        element: (
+          <RequirePermission anyOf={ROUTE_PERMISSIONS.ACADEMIC_SETUP}>
+            <AcademicSetupPage />
+          </RequirePermission>
+        ),
       },
       {
         path: 'admins',
-        element: <AdminsPage />,
+        element: (
+          <RequirePermission anyOf={ROUTE_PERMISSIONS.ADMINS}>
+            <AdminsPage />
+          </RequirePermission>
+        ),
       },
       {
         path: 'reports',
-        element: <ReportsPage />,
+        element: (
+          <RequirePermission anyOf={ROUTE_PERMISSIONS.REPORTS}>
+            <ReportsPage />
+          </RequirePermission>
+        ),
       },
       {
         path: 'bulk-upload',
-        element: <BulkUploadPage />,
+        element: (
+          <RequirePermission anyOf={ROUTE_PERMISSIONS.BULK_UPLOAD}>
+            <BulkUploadPage />
+          </RequirePermission>
+        ),
       },
       {
         path: 'exams',
-        element: <ExamsPage />,
+        element: (
+          <RequirePermission anyOf={ROUTE_PERMISSIONS.EXAMS}>
+            <ExamsPage />
+          </RequirePermission>
+        ),
       },
       {
         path: 'settings',
-        element: <SettingsPage />,
+        element: (
+          <RequirePermission anyOf={ROUTE_PERMISSIONS.SETTINGS}>
+            <SettingsPage />
+          </RequirePermission>
+        ),
       },
       {
         path: 'profile',
-        element: <ProfilePage />,
+        element: (
+          <RequirePermission>
+            <ProfilePage />
+          </RequirePermission>
+        ),
       },
     ],
   },

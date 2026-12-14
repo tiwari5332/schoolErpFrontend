@@ -11,7 +11,7 @@ interface TeacherClassesTabProps {
 export function TeacherClassesTab({ teacher }: TeacherClassesTabProps) {
   const safeSubjects = Array.isArray(teacher?.subjects) ? teacher.subjects : [];
   const safeClasses = Array.isArray(teacher?.classes) ? teacher.classes : [];
-
+  console.log(teacher, 'test')
   return (
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
       <Card className="border-0 shadow-xl hover-lift glass-card">
@@ -70,7 +70,7 @@ export function TeacherClassesTab({ teacher }: TeacherClassesTabProps) {
           ) : (
             <p className="text-xs text-slate-500 italic py-4 text-center">No subjects assigned.</p>
           )}
-          
+
           <div className="mt-6 pt-4 border-t border-slate-200">
             <h4 className="font-medium text-slate-900 mb-3">Class Assignments</h4>
             {safeClasses.length > 0 ? (

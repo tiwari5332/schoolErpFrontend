@@ -8,7 +8,14 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { FormStepper, StepItem } from "@/components/ui/FormStepper";
 import academicService from '@/api/services/academicService';
-import teacherService, { LeaveTemplateDTO, SalaryTemplateDTO } from '@/api/services/teacherService';
+import adminService, { RoleDTO } from '@/api/services/adminService';
+import teacherService, {
+  LeaveTemplateDTO,
+  SalaryTemplateDTO,
+  StaffAssignmentDTO,
+} from '@/api/services/teacherService';
+import { ClassGroup, SetupSubject } from '@/features/academic-setup/Constants';
+import { usePermission } from '@/shared/hooks/usePermission';
 import { DEPARTMENTS } from '../constants';
 import { 
   ArrowLeft, 
@@ -21,8 +28,21 @@ import {
   Clock,
   ShieldCheck,
   UploadCloud,
-  AlertCircle
+  AlertCircle,
+  Plus,
+  Trash2,
+  KeyRound,
+  BookOpen,
 } from "lucide-react";
+
+const FALLBACK_SYSTEM_ROLES: Array<Pick<RoleDTO, 'id' | 'key' | 'name'>> = [
+  { id: 'rol_sys_teacher', key: 'TEACHER', name: 'Teacher' },
+  { id: 'rol_sys_hr_manager', key: 'HR_MANAGER', name: 'HR Manager' },
+  { id: 'rol_sys_accountant', key: 'ACCOUNTANT', name: 'Accountant' },
+  { id: 'rol_sys_principal', key: 'PRINCIPAL', name: 'Principal' },
+  { id: 'rol_sys_receptionist', key: 'RECEPTIONIST', name: 'Receptionist / Front Desk' },
+  { id: 'rol_sys_admin', key: 'ADMIN', name: 'Administrator' },
+];
 
 interface TeacherFormProps {
   teacher?: any;
@@ -41,6 +61,12 @@ const STEP_ITEMS: StepItem[] = [
 export function TeacherForm({ teacher, onClose, onSave }: TeacherFormProps) {
   const isEditMode = !!teacher;
   const tAny: any = teacher || {};
+  const { can } = usePermission();
+  const canListRoles = can('roles.manage');
+  const canViewAcademic = can('academic.view');
+  const canViewSalaryTemplates = can('payroll.view') || can('hr.settings.manage');
+  const canViewLeaveTemplates = can('hr.settings.manage') || can('leave.approve') || can('staff.view');
+
   const [currentStep, setCurrentStep] = useState<number>(0);
   const [profileImage, setProfileImage] = useState<string>(tAny.photoUrl || tAny.avatar || '');
   const [signatureImage, setSignatureImage] = useState<string>(tAny.signatureImage || '');
@@ -53,8 +79,26 @@ export function TeacherForm({ teacher, onClose, onSave }: TeacherFormProps) {
   const [employeeTypeOptions, setEmployeeTypeOptions] = useState<string[]>([
     'Full Time', 'Part Time', 'Contract', 'Visiting Faculty',
   ]);
+  const [roleOptions, setRoleOptions] = useState<Array<Pick<RoleDTO, 'id' | 'key' | 'name'>>>(FALLBACK_SYSTEM_ROLES);
+  const [classOptions, setClassOptions] = useState<ClassGroup[]>([]);
+  const [subjectOptions, setSubjectOptions] = useState<SetupSubject[]>([]);
   const [salaryTemplateOptions, setSalaryTemplateOptions] = useState<SalaryTemplateDTO[]>([]);
   const [leaveTemplateOptions, setLeaveTemplateOptions] = useState<LeaveTemplateDTO[]>([]);
+
+  const [assignments, setAssignments] = useState<StaffAssignmentDTO[]>(() =>
+    Array.isArray(tAny.assignments) ? tAny.assignments : [],
+  );
+  const [draftAssignment, setDraftAssignment] = useState<{
+    classId: string;
+    sectionId: string;
+    subjectId: string;
+    isClassTeacher: boolean;
+  }>({
+    classId: '',
+    sectionId: '',
+    subjectId: '',
+    isClassTeacher: false,
+  });
 
   const rawGender = String(tAny.gender || '').toUpperCase();
   const initialGender = rawGender === 'FEMALE' ? 'Female' : rawGender === 'OTHER' ? 'Other' : rawGender === 'MALE' ? 'Male' : '';
@@ -78,8 +122,9 @@ export function TeacherForm({ teacher, onClose, onSave }: TeacherFormProps) {
     designation: tAny.designation || tAny.subject || '',
     department: tAny.department || '',
     employeeType: tAny.employeeType || 'Full Time',
+    roleId: tAny.roleId || 'rol_sys_teacher',
     status: tAny.status || 'Active',
-    createLogin: false,
+    createLogin: isEditMode ? false : true,
 
     // Step 3: Identity & Bank
     aadharNumber: tAny.aadharNumber || '',
@@ -88,11 +133,14 @@ export function TeacherForm({ teacher, onClose, onSave }: TeacherFormProps) {
     bank: tAny.bankName || tAny.bank || '',
     ifscCode: tAny.ifscCode || '',
 
-    // Step 4: Work Schedule & Salary
+    // Step 4: Work Schedule, Leave & Payroll Security
+    leaveTemplateId: tAny.leaveTemplateId || '',
     leaveTemplate: tAny.leaveTemplate || '',
     salaryTemplate: tAny.salaryTemplate || '',
     startTime: tAny.startTime || '08:00',
     endTime: tAny.endTime || '15:30',
+    payrollPin: '',
+    clearPayrollPin: false,
 
     // Step 5: Statutory
     esiNumber: tAny.esiNumber || '',
@@ -101,9 +149,12 @@ export function TeacherForm({ teacher, onClose, onSave }: TeacherFormProps) {
   });
 
   useEffect(() => {
+    let cancelled = false;
+
     academicService
       .getDepartments()
       .then((depts) => {
+        if (cancelled) return;
         const names = Array.from(new Set(depts.map((d) => d.name).filter(Boolean)));
         if (names.length > 0) setDepartmentOptions(names);
       })
@@ -112,6 +163,7 @@ export function TeacherForm({ teacher, onClose, onSave }: TeacherFormProps) {
     teacherService
       .getStaffSettings()
       .then((cfg) => {
+        if (cancelled) return;
         if (Array.isArray(cfg?.designations) && cfg.designations.length > 0) {
           setDesignationOptions(cfg.designations);
         }
@@ -121,16 +173,76 @@ export function TeacherForm({ teacher, onClose, onSave }: TeacherFormProps) {
       })
       .catch(() => {});
 
-    teacherService
-      .getSalaryTemplates()
-      .then((list) => setSalaryTemplateOptions(Array.isArray(list) ? list : []))
-      .catch(() => {});
+    if (canListRoles) {
+      adminService
+        .getRoles()
+        .then((roles) => {
+          if (cancelled || !Array.isArray(roles) || roles.length === 0) return;
+          const staffAssignable = roles.filter(
+            (r) => !['PARENT', 'STUDENT'].includes(String(r.key || '').toUpperCase()),
+          );
+          const list = staffAssignable.length > 0 ? staffAssignable : roles;
+          setRoleOptions(list);
+          if (!tAny.roleId) {
+            const defaultTeacher =
+              list.find((r) => String(r.key).toUpperCase() === 'TEACHER') || list[0];
+            if (defaultTeacher?.id) {
+              setFormData((prev) =>
+                prev.roleId === 'rol_sys_teacher' ? { ...prev, roleId: defaultTeacher.id } : prev,
+              );
+            }
+          }
+        })
+        .catch(() => {});
+    }
 
-    teacherService
-      .getLeaveTemplates()
-      .then((list) => setLeaveTemplateOptions(Array.isArray(list) ? list : []))
-      .catch(() => {});
-  }, []);
+    if (canViewAcademic) {
+      Promise.all([
+        academicService.getClasses().catch(() => []),
+        academicService.getSubjects().catch(() => []),
+      ]).then(([clsList, subList]) => {
+        if (cancelled) return;
+        setClassOptions(Array.isArray(clsList) ? clsList : []);
+        setSubjectOptions(Array.isArray(subList) ? subList : []);
+      });
+    }
+
+    if (canViewSalaryTemplates) {
+      teacherService
+        .getSalaryTemplates()
+        .then((list) => {
+          if (!cancelled) setSalaryTemplateOptions(Array.isArray(list) ? list : []);
+        })
+        .catch(() => {});
+    }
+
+    if (canViewLeaveTemplates) {
+      teacherService
+        .getLeaveTemplates()
+        .then((list) => {
+          if (cancelled) return;
+          const items = Array.isArray(list) ? list : [];
+          setLeaveTemplateOptions(items);
+          if (!tAny.leaveTemplateId && tAny.leaveTemplate) {
+            const matched = items.find(
+              (lt) => lt.name.toLowerCase() === String(tAny.leaveTemplate).toLowerCase(),
+            );
+            if (matched) {
+              setFormData((prev) => ({
+                ...prev,
+                leaveTemplateId: matched.id,
+                leaveTemplate: matched.name,
+              }));
+            }
+          }
+        })
+        .catch(() => {});
+    }
+
+    return () => {
+      cancelled = true;
+    };
+  }, [canListRoles, canViewAcademic, canViewSalaryTemplates, canViewLeaveTemplates, tAny.roleId, tAny.leaveTemplateId, tAny.leaveTemplate]);
 
   const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -154,7 +266,7 @@ export function TeacherForm({ teacher, onClose, onSave }: TeacherFormProps) {
     }
   };
 
-  const handleInputChange = (field: string, value: string) => {
+  const handleInputChange = (field: string, value: string | boolean) => {
     setFormData(prev => ({ ...prev, [field]: value }));
     if (errors[field]) {
       setErrors(prev => {
@@ -164,6 +276,41 @@ export function TeacherForm({ teacher, onClose, onSave }: TeacherFormProps) {
       });
     }
     if (formError) setFormError(null);
+  };
+
+  const selectedDraftClass = classOptions.find((c) => c.id === draftAssignment.classId);
+  const selectedDraftSections = selectedDraftClass?.sections || [];
+
+  const handleAddAssignment = () => {
+    if (!draftAssignment.classId || !draftAssignment.sectionId) return;
+    const cls = classOptions.find((c) => c.id === draftAssignment.classId);
+    const sec = cls?.sections.find((s) => s.id === draftAssignment.sectionId);
+    const sub = subjectOptions.find((s) => s.id === draftAssignment.subjectId);
+    const duplicate = assignments.some(
+      (a) =>
+        a.classId === draftAssignment.classId &&
+        a.sectionId === draftAssignment.sectionId &&
+        (a.subjectId || '') === (draftAssignment.subjectId || ''),
+    );
+    if (duplicate) return;
+
+    setAssignments((prev) => [
+      ...prev,
+      {
+        classId: draftAssignment.classId,
+        sectionId: draftAssignment.sectionId,
+        subjectId: draftAssignment.subjectId || '',
+        className: cls?.name || cls?.grade,
+        sectionName: sec?.name,
+        subjectName: sub?.name,
+        isClassTeacher: draftAssignment.isClassTeacher,
+      },
+    ]);
+    setDraftAssignment({ classId: '', sectionId: '', subjectId: '', isClassTeacher: false });
+  };
+
+  const handleRemoveAssignment = (index: number) => {
+    setAssignments((prev) => prev.filter((_, i) => i !== index));
   };
 
   const validateStep = (stepIndex: number): Record<string, string> => {
@@ -178,8 +325,11 @@ export function TeacherForm({ teacher, onClose, onSave }: TeacherFormProps) {
       } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email.trim())) {
         errs.email = 'Please enter a valid email address';
       }
+      const cleanPhoneDigits = formData.phoneNumber.replace(/\D/g, '');
       if (!formData.phoneNumber.trim()) {
         errs.phoneNumber = 'Phone number is required';
+      } else if (cleanPhoneDigits.length < 5) {
+        errs.phoneNumber = 'Please enter a valid phone number (at least 5 digits)';
       }
       if (!formData.dateOfBirth) {
         errs.dateOfBirth = 'Date of Birth is required';
@@ -204,6 +354,16 @@ export function TeacherForm({ teacher, onClose, onSave }: TeacherFormProps) {
       }
       if (!formData.status) {
         errs.status = 'Initial Status is required';
+      }
+      if (!formData.roleId) {
+        errs.roleId = 'System Access Role is required';
+      }
+    }
+
+    if (stepIndex === 3) {
+      const trimmedPin = formData.payrollPin.trim();
+      if (trimmedPin && !/^\d{4}$/.test(trimmedPin)) {
+        errs.payrollPin = 'Payroll PIN must be exactly 4 numeric digits';
       }
     }
 
@@ -256,6 +416,9 @@ export function TeacherForm({ teacher, onClose, onSave }: TeacherFormProps) {
       }
     }
 
+    const selectedRole = roleOptions.find((r) => r.id === formData.roleId);
+    const trimmedPin = formData.payrollPin.trim();
+
     const updatedTeacher: any = {
       id: isEditMode ? tAny.id : undefined,
       employeeCode: formData.employeeCode.trim() || 'AUTO',
@@ -275,7 +438,16 @@ export function TeacherForm({ teacher, onClose, onSave }: TeacherFormProps) {
       employeeType: formData.employeeType,
       joiningDate: formData.dateOfJoining,
       status: formData.status,
+      roleId: formData.roleId,
+      roleKey: selectedRole?.key,
+      roleName: selectedRole?.name,
       createLogin: !isEditMode && formData.createLogin,
+      assignments: assignments.map((a) => ({
+        classId: a.classId,
+        sectionId: a.sectionId,
+        subjectId: a.subjectId || '',
+        isClassTeacher: Boolean(a.isClassTeacher),
+      })),
       aadharNumber: formData.aadharNumber.trim(),
       panNumber: formData.panNumber.trim().toUpperCase(),
       bankName: formData.bank.trim(),
@@ -283,8 +455,11 @@ export function TeacherForm({ teacher, onClose, onSave }: TeacherFormProps) {
       ifscCode: formData.ifscCode.trim().toUpperCase(),
       startTime: formData.startTime,
       endTime: formData.endTime,
+      leaveTemplateId: formData.leaveTemplateId || null,
       leaveTemplate: formData.leaveTemplate,
       salaryTemplate: formData.salaryTemplate,
+      ...(trimmedPin ? { payrollPin: trimmedPin } : {}),
+      ...(isEditMode && formData.clearPayrollPin ? { clearPayrollPin: true } : {}),
       esiNumber: formData.esiNumber.trim(),
       pfNumber: formData.pfNumber.trim(),
       uanNumber: formData.uanNumber.trim(),
@@ -717,23 +892,207 @@ export function TeacherForm({ teacher, onClose, onSave }: TeacherFormProps) {
                   )}
                 </div>
 
+                <div className="space-y-1.5">
+                  <Label htmlFor="roleId" className="text-xs font-semibold text-slate-700">
+                    Portal Access Role <span className="text-rose-500">*</span>
+                  </Label>
+                  <Select value={formData.roleId} onValueChange={(value) => handleInputChange('roleId', value)}>
+                    <SelectTrigger className={`h-11 rounded-xl text-xs ${
+                      errors.roleId ? 'border-rose-500 ring-2 ring-rose-100' : 'border-slate-200 focus:border-indigo-500'
+                    }`}>
+                      <SelectValue placeholder="Select portal role" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {roleOptions.map((r) => (
+                        <SelectItem key={r.id} value={r.id}>
+                          {r.name} ({r.key})
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  {errors.roleId && (
+                    <p className="text-[11px] text-rose-500 font-medium">{errors.roleId}</p>
+                  )}
+                </div>
+
                 {!isEditMode && (
                   <div className="md:col-span-3 flex items-center gap-3 p-3.5 rounded-xl bg-indigo-50/60 border border-indigo-100">
                     <Checkbox
                       id="createLogin"
                       checked={formData.createLogin}
-                      onCheckedChange={(checked) => handleInputChange('createLogin', Boolean(checked) as any)}
+                      onCheckedChange={(checked) => handleInputChange('createLogin', Boolean(checked))}
                     />
                     <div className="space-y-0.5">
                       <Label htmlFor="createLogin" className="text-xs font-semibold text-slate-800 cursor-pointer">
                         Create Staff Portal Login Account
                       </Label>
                       <p className="text-[11px] text-slate-500">
-                        Automatically provisions a Teacher portal user linked to this staff profile&apos;s email.
+                        Automatically provisions a portal user linked to this staff profile&apos;s email and selected role.
                       </p>
                     </div>
                   </div>
                 )}
+
+                {/* Class / Section / Subject Assignments Builder */}
+                <div className="md:col-span-3 p-4 rounded-2xl bg-slate-50/70 border border-slate-200/80 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <BookOpen className="h-4 w-4 text-indigo-600" />
+                      <span className="text-xs font-bold text-slate-800">
+                        Academic Class &amp; Subject Assignments (Optional)
+                      </span>
+                    </div>
+                    <span className="text-[11px] text-slate-500">{assignments.length} assigned</span>
+                  </div>
+
+                  {canViewAcademic && classOptions.length > 0 ? (
+                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
+                      <div className="sm:col-span-3 space-y-1">
+                        <Label className="text-[11px] text-slate-600">Class</Label>
+                        <Select
+                          value={draftAssignment.classId}
+                          onValueChange={(val) =>
+                            setDraftAssignment({
+                              classId: val,
+                              sectionId: '',
+                              subjectId: draftAssignment.subjectId,
+                              isClassTeacher: draftAssignment.isClassTeacher,
+                            })
+                          }
+                        >
+                          <SelectTrigger className="h-9 text-xs bg-white">
+                            <SelectValue placeholder="Class..." />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {classOptions.map((c) => (
+                              <SelectItem key={c.id} value={c.id} className="text-xs">
+                                {c.name || c.grade}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+
+                      <div className="sm:col-span-3 space-y-1">
+                        <Label className="text-[11px] text-slate-600">Section</Label>
+                        <Select
+                          value={draftAssignment.sectionId}
+                          disabled={!draftAssignment.classId}
+                          onValueChange={(val) =>
+                            setDraftAssignment((prev) => ({ ...prev, sectionId: val }))
+                          }
+                        >
+                          <SelectTrigger className="h-9 text-xs bg-white">
+                            <SelectValue placeholder="Section..." />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {selectedDraftSections.map((s) => (
+                              <SelectItem key={s.id} value={s.id} className="text-xs">
+                                Section {s.name}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+
+                      <div className="sm:col-span-3 space-y-1">
+                        <Label className="text-[11px] text-slate-600">Subject (Optional)</Label>
+                        <Select
+                          value={draftAssignment.subjectId || 'NONE'}
+                          onValueChange={(val) =>
+                            setDraftAssignment((prev) => ({
+                              ...prev,
+                              subjectId: val === 'NONE' ? '' : val,
+                            }))
+                          }
+                        >
+                          <SelectTrigger className="h-9 text-xs bg-white">
+                            <SelectValue placeholder="Subject..." />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="NONE" className="text-xs">Homeroom / All</SelectItem>
+                            {subjectOptions.map((sub) => (
+                              <SelectItem key={sub.id} value={sub.id} className="text-xs">
+                                {sub.name}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+
+                      <div className="sm:col-span-3 flex items-center justify-between gap-2">
+                        <label className="flex items-center gap-1.5 text-[11px] font-medium text-slate-700 cursor-pointer">
+                          <Checkbox
+                            checked={draftAssignment.isClassTeacher}
+                            onCheckedChange={(c) =>
+                              setDraftAssignment((prev) => ({ ...prev, isClassTeacher: Boolean(c) }))
+                            }
+                          />
+                          Class Teacher
+                        </label>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={!draftAssignment.classId || !draftAssignment.sectionId}
+                          onClick={handleAddAssignment}
+                          className="h-9 px-3 text-xs border-indigo-200 text-indigo-700 hover:bg-indigo-50 gap-1"
+                        >
+                          <Plus className="h-3.5 w-3.5" /> Add
+                        </Button>
+                      </div>
+                    </div>
+                  ) : (
+                    <p className="text-[11px] text-slate-500">
+                      Academic class/section mapping requires `academic.view` permission or configured classes.
+                    </p>
+                  )}
+
+                  {assignments.length > 0 && (
+                    <div className="flex flex-wrap gap-2 pt-1">
+                      {assignments.map((a, idx) => {
+                        const clsLabel =
+                          a.className ||
+                          classOptions.find((c) => c.id === a.classId)?.name ||
+                          a.classId;
+                        const secLabel =
+                          a.sectionName ||
+                          classOptions
+                            .find((c) => c.id === a.classId)
+                            ?.sections.find((s) => s.id === a.sectionId)?.name ||
+                          a.sectionId;
+                        const subLabel =
+                          a.subjectName ||
+                          subjectOptions.find((s) => s.id === a.subjectId)?.name ||
+                          a.subjectId;
+                        return (
+                          <div
+                            key={`${a.classId}-${a.sectionId}-${a.subjectId}-${idx}`}
+                            className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-xs"
+                          >
+                            <span className="font-semibold text-slate-800">
+                              {clsLabel} - {secLabel}
+                            </span>
+                            {subLabel && <span className="text-slate-500">• {subLabel}</span>}
+                            {a.isClassTeacher && (
+                              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                Class Teacher
+                              </span>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveAssignment(idx)}
+                              className="text-slate-400 hover:text-rose-600 ml-1"
+                              title="Remove assignment"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
           )}
@@ -863,8 +1222,19 @@ export function TeacherForm({ teacher, onClose, onSave }: TeacherFormProps) {
                     Leave Template / Policy
                   </Label>
                   <Select
-                    value={formData.leaveTemplate || 'NONE'}
-                    onValueChange={(value) => handleInputChange('leaveTemplate', value === 'NONE' ? '' : value)}
+                    value={formData.leaveTemplateId || 'NONE'}
+                    onValueChange={(value) => {
+                      if (value === 'NONE') {
+                        setFormData((prev) => ({ ...prev, leaveTemplateId: '', leaveTemplate: '' }));
+                      } else {
+                        const matched = leaveTemplateOptions.find((lt) => lt.id === value);
+                        setFormData((prev) => ({
+                          ...prev,
+                          leaveTemplateId: value,
+                          leaveTemplate: matched?.name || '',
+                        }));
+                      }
+                    }}
                   >
                     <SelectTrigger className="h-11 rounded-xl border-slate-200 text-xs focus:border-indigo-500">
                       <SelectValue placeholder="Select leave template (or default school policy)" />
@@ -872,7 +1242,7 @@ export function TeacherForm({ teacher, onClose, onSave }: TeacherFormProps) {
                     <SelectContent>
                       <SelectItem value="NONE">School Default Leave Policy</SelectItem>
                       {leaveTemplateOptions.map((lt) => (
-                        <SelectItem key={lt.id} value={lt.name}>
+                        <SelectItem key={lt.id} value={lt.id}>
                           {lt.name} — {lt.totalAnnualDays} days/yr
                         </SelectItem>
                       ))}
@@ -900,6 +1270,51 @@ export function TeacherForm({ teacher, onClose, onSave }: TeacherFormProps) {
                       ))}
                     </SelectContent>
                   </Select>
+                </div>
+
+                <div className="space-y-1.5 md:col-span-2 p-4 rounded-xl bg-slate-50 border border-slate-200/80">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <Label htmlFor="payrollPin" className="text-xs font-semibold text-slate-800 flex items-center gap-1.5">
+                      <KeyRound className="h-3.5 w-3.5 text-indigo-600" />
+                      Payroll Vault PIN (Optional 4-Digit HR PIN)
+                    </Label>
+                    {isEditMode && (
+                      <label className="flex items-center gap-1.5 text-[11px] text-slate-600 cursor-pointer">
+                        <Checkbox
+                          checked={formData.clearPayrollPin}
+                          onCheckedChange={(c) => {
+                            const checked = Boolean(c);
+                            setFormData((prev) => ({
+                              ...prev,
+                              clearPayrollPin: checked,
+                              payrollPin: checked ? '' : prev.payrollPin,
+                            }));
+                          }}
+                        />
+                        Clear existing PIN
+                      </label>
+                    )}
+                  </div>
+                  <Input
+                    id="payrollPin"
+                    type="password"
+                    inputMode="numeric"
+                    maxLength={4}
+                    disabled={isEditMode && formData.clearPayrollPin}
+                    placeholder={isEditMode ? 'Leave blank to keep existing PIN (or enter 4 digits)' : 'Enter 4-digit PIN (e.g. 1234)'}
+                    value={formData.payrollPin}
+                    onChange={(e) => handleInputChange('payrollPin', e.target.value.replace(/\D/g, '').slice(0, 4))}
+                    className={`h-10 rounded-xl text-xs bg-white max-w-xs ${
+                      errors.payrollPin ? 'border-rose-500 ring-2 ring-rose-100' : 'border-slate-200'
+                    }`}
+                  />
+                  {errors.payrollPin ? (
+                    <p className="text-[11px] text-rose-500 font-medium">{errors.payrollPin}</p>
+                  ) : (
+                    <p className="text-[11px] text-slate-500">
+                      Stored as an HMAC-SHA256 hash. Staff use this 4-digit PIN to unlock mobile payslips.
+                    </p>
+                  )}
                 </div>
               </div>
             </div>

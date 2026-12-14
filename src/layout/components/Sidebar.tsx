@@ -14,6 +14,9 @@ import { EduTrioLogoSimple } from "@/components/EduTrioLogo";
 import useAppStore from "@/store";
 import { clearAuthSession } from "@/utils/authStorage";
 import authService from "@/api/services/authService";
+import { ROUTES } from "@/shared/constants/routes";
+import { ROUTE_PERMISSIONS } from "@/shared/utils/permissions";
+import { usePermission } from "@/shared/hooks/usePermission";
 import {
   Users,
   GraduationCap,
@@ -29,20 +32,22 @@ import {
   CheckSquare,
   PanelLeft,
   BookOpen,
+  Banknote,
 } from "lucide-react";
 
 const menuItems = [
-  { id: 'overview', label: 'Dashboard', icon: Home, color: 'indigo', path: '/admin' },
-  { id: 'attendance', label: 'Attendance', icon: CheckSquare, color: 'blue', path: '/admin/attendance' },
-  { id: 'academic-setup', label: 'Academic Setup', icon: Network, color: 'fuchsia', path: '/admin/academic-setup' },
-  { id: 'students', label: 'Students', icon: GraduationCap, color: 'cyan', path: '/admin/students' },
-  { id: 'admissions', label: 'Admissions', icon: ClipboardCheck, color: 'cyan', path: '/admin/admissions' },
-  { id: 'teachers', label: 'Staff', icon: Users, color: 'emerald', path: '/admin/teachers' },
-  { id: 'schedule', label: 'Schedule & Timetable', icon: Calendar, color: 'rose', path: '/admin/schedule' },
-  { id: 'exams', label: 'Exam Scheduler', icon: BookOpen, color: 'purple', path: '/admin/exams' },
-  { id: 'communication', label: 'Communication Hub', icon: Megaphone, color: 'blue', path: '/admin/communication' },
-  { id: 'fees', label: 'Fee Management', icon: Wallet, color: 'amber', path: '/admin/fees' },
-  { id: 'admins', label: 'Administrators', icon: UserCheck, color: 'purple', path: '/admin/admins' },
+  { id: 'overview', label: 'Dashboard', icon: Home, color: 'indigo', path: ROUTES.ADMIN_DASHBOARD, permissions: ROUTE_PERMISSIONS.DASHBOARD },
+  { id: 'attendance', label: 'Attendance', icon: CheckSquare, color: 'blue', path: ROUTES.ATTENDANCE, permissions: ROUTE_PERMISSIONS.ATTENDANCE },
+  { id: 'academic-setup', label: 'Academic Setup', icon: Network, color: 'fuchsia', path: ROUTES.ACADEMIC_SETUP, permissions: ROUTE_PERMISSIONS.ACADEMIC_SETUP },
+  { id: 'students', label: 'Students', icon: GraduationCap, color: 'cyan', path: ROUTES.STUDENTS, permissions: ROUTE_PERMISSIONS.STUDENTS },
+  { id: 'admissions', label: 'Admissions', icon: ClipboardCheck, color: 'cyan', path: ROUTES.ADMISSIONS, permissions: ROUTE_PERMISSIONS.ADMISSIONS },
+  { id: 'teachers', label: 'Staff', icon: Users, color: 'emerald', path: ROUTES.TEACHERS, permissions: ROUTE_PERMISSIONS.TEACHERS },
+  { id: 'hr-payroll', label: 'HR & Payroll', icon: Banknote, color: 'indigo', path: ROUTES.HR_PAYROLL, permissions: ROUTE_PERMISSIONS.HR_PAYROLL },
+  { id: 'schedule', label: 'Schedule & Timetable', icon: Calendar, color: 'rose', path: ROUTES.SCHEDULE, permissions: ROUTE_PERMISSIONS.SCHEDULE },
+  { id: 'exams', label: 'Exam Scheduler', icon: BookOpen, color: 'purple', path: ROUTES.EXAMS, permissions: ROUTE_PERMISSIONS.EXAMS },
+  { id: 'communication', label: 'Communication Hub', icon: Megaphone, color: 'blue', path: ROUTES.COMMUNICATION, permissions: ROUTE_PERMISSIONS.COMMUNICATION },
+  { id: 'fees', label: 'Fee Management', icon: Wallet, color: 'amber', path: ROUTES.FEES, permissions: ROUTE_PERMISSIONS.FEES },
+  { id: 'admins', label: 'Administrators', icon: UserCheck, color: 'purple', path: ROUTES.ADMINS, permissions: ROUTE_PERMISSIONS.ADMINS },
 ];
 
 const colorMap: Record<string, { text: string; gradient: string; shadow: string }> = {
@@ -60,7 +65,11 @@ export function Sidebar() {
   const navigate = useNavigate();
   const location = useLocation();
   const clearSession = useAppStore((state) => state.clearSession);
+  const { canAny } = usePermission();
   const [showLogoutDialog, setShowLogoutDialog] = useState(false);
+
+  const visibleMenuItems = menuItems.filter((item) => canAny(item.permissions));
+  const canViewSettings = canAny(ROUTE_PERMISSIONS.SETTINGS);
 
   // Sidebar Context state
   const { state, toggleSidebar, isMobile } = useSidebar();
@@ -110,7 +119,7 @@ export function Sidebar() {
       {/* ═══ Main Menu Items ═══ */}
       <SidebarContent className={`py-4 bg-gradient-to-b from-white to-slate-50/50 ${isCollapsed ? 'px-2' : 'px-3'}`}>
         <SidebarMenu className="space-y-2">
-          {menuItems.map((item) => {
+          {visibleMenuItems.map((item) => {
             const styles = colorMap[item.color] || colorMap.indigo;
             const active = isActive(item.path);
 
@@ -162,38 +171,40 @@ export function Sidebar() {
       {/* ═══ Footer Section (Settings & Logout) ═══ */}
       <SidebarFooter className={`border-t border-slate-200/50 py-3 bg-gradient-to-t from-slate-50/80 to-white space-y-1 ${isCollapsed ? 'px-2' : 'px-3'}`}>
         {/* Settings */}
-        <SidebarMenuItem className={isCollapsed ? 'flex justify-center' : ''}>
-          {isCollapsed ? (
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <button
-                  onClick={() => navigate('/admin/settings')}
-                  className={`h-11 w-11 flex items-center justify-center rounded-xl transition-all duration-200 ${isActive('/admin/settings')
-                      ? 'gradient-indigo text-white shadow-colored-indigo'
-                      : 'text-slate-600 hover:bg-slate-100'
-                    }`}
-                >
-                  <Settings className="h-5 w-5" />
-                </button>
-              </TooltipTrigger>
-              <TooltipContent side="right" className="bg-slate-900 text-white font-semibold text-xs px-3 py-1.5 rounded-lg shadow-lg">
-                Settings
-              </TooltipContent>
-            </Tooltip>
-          ) : (
-            <button
-              onClick={() => navigate('/admin/settings')}
-              className={`w-full flex items-center rounded-xl px-3.5 py-2.5 text-left transition-all duration-300 group ${isActive('/admin/settings')
-                  ? 'gradient-indigo text-white shadow-colored-indigo'
-                  : 'hover:bg-slate-100 text-slate-700'
-                }`}
-            >
-              <Settings className={`h-5 w-5 shrink-0 ${isActive('/admin/settings') ? 'text-white' : 'text-slate-500 group-hover:text-slate-700'
-                } group-hover:rotate-90 transition-all duration-300`} />
-              <span className="ml-3 text-xs font-semibold truncate">Settings</span>
-            </button>
-          )}
-        </SidebarMenuItem>
+        {canViewSettings && (
+          <SidebarMenuItem className={isCollapsed ? 'flex justify-center' : ''}>
+            {isCollapsed ? (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <button
+                    onClick={() => navigate('/admin/settings')}
+                    className={`h-11 w-11 flex items-center justify-center rounded-xl transition-all duration-200 ${isActive('/admin/settings')
+                        ? 'gradient-indigo text-white shadow-colored-indigo'
+                        : 'text-slate-600 hover:bg-slate-100'
+                      }`}
+                  >
+                    <Settings className="h-5 w-5" />
+                  </button>
+                </TooltipTrigger>
+                <TooltipContent side="right" className="bg-slate-900 text-white font-semibold text-xs px-3 py-1.5 rounded-lg shadow-lg">
+                  Settings
+                </TooltipContent>
+              </Tooltip>
+            ) : (
+              <button
+                onClick={() => navigate('/admin/settings')}
+                className={`w-full flex items-center rounded-xl px-3.5 py-2.5 text-left transition-all duration-300 group ${isActive('/admin/settings')
+                    ? 'gradient-indigo text-white shadow-colored-indigo'
+                    : 'hover:bg-slate-100 text-slate-700'
+                  }`}
+              >
+                <Settings className={`h-5 w-5 shrink-0 ${isActive('/admin/settings') ? 'text-white' : 'text-slate-500 group-hover:text-slate-700'
+                  } group-hover:rotate-90 transition-all duration-300`} />
+                <span className="ml-3 text-xs font-semibold truncate">Settings</span>
+              </button>
+            )}
+          </SidebarMenuItem>
+        )}
 
         {/* Logout */}
         <SidebarMenuItem className={isCollapsed ? 'flex justify-center' : ''}>

@@ -26,13 +26,37 @@ export interface AuthSession {
     name?: string;
     email?: string;
     role?: string;
+    roleId?: string;
+    roleKey?: string;
+    roleName?: string;
+    isPlatformOwner?: boolean;
+    linkedStaffId?: string | null;
+    permissions?: string[];
     [key: string]: any;
   } | null;
+  permissions: string[];
+  mustChangePassword: boolean;
+  passwordChangeDeadline?: string | null;
   isAuthenticated: boolean;
 }
 
+export interface SetSessionOptions {
+  permissions?: string[];
+  mustChangePassword?: boolean;
+  passwordChangeDeadline?: string | null;
+  refreshToken?: string | null;
+}
+
 export interface AuthActions {
-  setSession: (token: string, user: AuthSession['user'], rememberMe?: boolean) => void;
+  setSession: (
+    token: string,
+    user: AuthSession['user'],
+    rememberMe?: boolean,
+    options?: SetSessionOptions,
+  ) => void;
+  setPermissions: (permissions: string[], rememberMe?: boolean) => void;
+  setMustChangePassword: (mustChange: boolean, deadline?: string | null) => void;
+  updateUser: (patch: Partial<NonNullable<AuthSession['user']>>) => void;
   clearSession: () => void;
 }
 
