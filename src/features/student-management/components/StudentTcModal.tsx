@@ -9,12 +9,18 @@ import { Download, FileText, AlertTriangle, CheckCircle2, Loader2, ShieldAlert, 
 import { EduTrioLogoSimple } from '@/components/EduTrioLogo';
 import httpClient from '@/api/httpClient';
 import documentTemplateService, { DocumentTemplateDTO } from '@/api/services/documentTemplateService';
+import { queryClient } from '@/api/queryClient';
+import { queryKeys } from '@/api/queryKeys';
+import { syncAfterMutation } from '@/api/crossModuleSync';
+import { useAppStore, useSchoolStore } from '@/store';
+import { usePermission } from '@/shared/hooks/usePermission';
 import { toast } from '@/components/ui/Toast';
 
 interface StudentTcModalProps {
   student: Student | null;
   isOpen: boolean;
   onClose: () => void;
+  onIssued?: () => void;
 }
 
 interface ClearanceData {
@@ -29,7 +35,14 @@ interface ClearanceData {
   guardians?: any[];
 }
 
-export function StudentTcModal({ student, isOpen, onClose }: StudentTcModalProps) {
+export function StudentTcModal({ student, isOpen, onClose, onIssued }: StudentTcModalProps) {
+  const { can } = usePermission();
+  const canIssueTc = can('students.update');
+  const authSchoolName = useAppStore((s) => s.user?.schoolName);
+  const cachedSchoolName = useSchoolStore((s) => s.profile?.name);
+  const [loadedSchoolName, setLoadedSchoolName] = useState<string | null>(null);
+  const schoolName = loadedSchoolName || cachedSchoolName || authSchoolName || 'School Administration';
+
   const [certType, setCertType] = useState<'TC' | 'BONAFIDE'>('TC');
   const [clearanceState, setClearanceState] = useState<{ reqKey: string; data: ClearanceData | null; guardianEmail?: string }>({
     reqKey: '',
@@ -62,6 +75,13 @@ export function StudentTcModal({ student, isOpen, onClose }: StudentTcModalProps
   useEffect(() => {
     if (!reqKey || !student?.id) return;
     let cancelled = false;
+    useSchoolStore
+      .getState()
+      .fetchSchoolProfileOnce()
+      .then((s) => {
+        if (!cancelled && s?.name) setLoadedSchoolName(s.name);
+      })
+      .catch(() => {});
     documentTemplateService
       .getTemplates('TRANSFER_CERTIFICATE')
       .then((list) => {
@@ -118,6 +138,9 @@ export function StudentTcModal({ student, isOpen, onClose }: StudentTcModalProps
         if (data?.tcNumber) {
           activeTcNo = data.tcNumber;
           setIssuedTcNo(data.tcNumber);
+          queryClient.invalidateQueries({ queryKey: queryKeys.students.all });
+          syncAfterMutation('STUDENT');
+          onIssued?.();
           toast.success(`Transfer Certificate ${data.tcNumber} issued!`);
         }
       }
@@ -150,6 +173,9 @@ export function StudentTcModal({ student, isOpen, onClose }: StudentTcModalProps
         if (data?.tcNumber) {
           activeTcNo = data.tcNumber;
           setIssuedTcNo(data.tcNumber);
+          queryClient.invalidateQueries({ queryKey: queryKeys.students.all });
+          syncAfterMutation('STUDENT');
+          onIssued?.();
         }
       }
       const result = await documentTemplateService.emailTcPdf(student.id, {
@@ -178,7 +204,8 @@ export function StudentTcModal({ student, isOpen, onClose }: StudentTcModalProps
 
   const displayClass = clearance?.className || student.grade || '—';
   const displaySection = clearance?.sectionName || student.class || '—';
-  const tcNumber = issuedTcNo || `TC-${new Date().getFullYear()}-${student.id.replace(/\D/g, '').slice(-4).padStart(4, '0')}`;
+  const certPrefix = certType === 'BONAFIDE' ? 'BON' : 'TC';
+  const tcNumber = issuedTcNo || `${certPrefix}-${new Date().getFullYear()}-${student.id.replace(/\D/g, '').slice(-4).padStart(4, '0')}`;
   const issueDate = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
 
   return (
@@ -269,7 +296,7 @@ export function StudentTcModal({ student, isOpen, onClose }: StudentTcModalProps
             )}
             <Button
               size="sm"
-              disabled={!canPrintTc || isIssuing}
+              disabled={!canPrintTc || isIssuing || (certType === 'TC' && !issuedTcNo && !canIssueTc)}
               onClick={handleIssueAndPrint}
               className="gap-1.5 rounded-xl h-8 text-xs bg-indigo-600 hover:bg-indigo-700 text-white"
             >
@@ -278,7 +305,7 @@ export function StudentTcModal({ student, isOpen, onClose }: StudentTcModalProps
             </Button>
             <Button
               size="sm"
-              disabled={!canPrintTc || isSendingEmail}
+              disabled={!canPrintTc || isSendingEmail || (certType === 'TC' && !issuedTcNo && !canIssueTc)}
               onClick={handleSendEmail}
               className="gap-1.5 rounded-xl h-8 text-xs bg-teal-600 hover:bg-teal-700 text-white"
             >
@@ -305,9 +332,9 @@ export function StudentTcModal({ student, isOpen, onClose }: StudentTcModalProps
               <EduTrioLogoSimple size="md" />
             </div>
             <h1 className="text-xl font-black text-slate-900 uppercase tracking-wide">
-              Official School Certificate
+              {schoolName}
             </h1>
-            <p className="text-xs text-slate-600">Recognized K-12 Institution</p>
+            <p className="text-xs text-slate-600">Official School Certificate</p>
             <div className="mt-2 inline-block px-4 py-0.5 bg-slate-900 text-white rounded text-xs font-bold uppercase tracking-widest">
               {certType === 'TC' ? 'Transfer Certificate' : 'Bonafide Student Certificate'}
             </div>

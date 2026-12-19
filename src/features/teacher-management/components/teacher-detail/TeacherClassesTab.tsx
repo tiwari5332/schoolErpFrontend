@@ -11,7 +11,6 @@ interface TeacherClassesTabProps {
 export function TeacherClassesTab({ teacher }: TeacherClassesTabProps) {
   const safeSubjects = Array.isArray(teacher?.subjects) ? teacher.subjects : [];
   const safeClasses = Array.isArray(teacher?.classes) ? teacher.classes : [];
-  console.log(teacher, 'test')
   return (
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
       <Card className="border-0 shadow-xl hover-lift glass-card">

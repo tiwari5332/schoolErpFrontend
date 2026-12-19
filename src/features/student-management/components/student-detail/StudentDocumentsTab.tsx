@@ -4,6 +4,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { FileText, FileImage, Download, Upload, Trash2, CheckCircle2, Loader2 } from "lucide-react";
 import studentService from '@/api/services/studentService';
+import { usePermission } from '@/shared/hooks/usePermission';
 import { toast } from '@/components/ui/Toast';
 
 interface DocItem {
@@ -16,25 +17,36 @@ interface DocItem {
 
 interface StudentDocumentsTabProps {
   studentId: string;
+  initialDocuments?: DocItem[];
+  onDocumentsChanged?: () => void;
 }
 
-export function StudentDocumentsTab({ studentId }: StudentDocumentsTabProps) {
+export function StudentDocumentsTab({ studentId, initialDocuments, onDocumentsChanged }: StudentDocumentsTabProps) {
+  const { can } = usePermission();
+  const canEditStudent = can('students.update');
   const [loadedStudentId, setLoadedStudentId] = useState('');
-  const [documents, setDocuments] = useState<DocItem[]>([]);
-  const isLoading = Boolean(studentId && loadedStudentId !== studentId);
+  const [fetchedDocs, setFetchedDocs] = useState<DocItem[]>([]);
+  const [localOverrides, setLocalOverrides] = useState<{ studentId: string; items: DocItem[] } | null>(null);
+  const documents =
+    localOverrides && localOverrides.studentId === studentId
+      ? localOverrides.items
+      : initialDocuments !== undefined
+      ? initialDocuments
+      : fetchedDocs;
+  const isLoading = Boolean(studentId && initialDocuments === undefined && loadedStudentId !== studentId);
   const [isUploading, setIsUploading] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
-    if (!studentId) return;
+    if (!studentId || initialDocuments !== undefined) return;
     let cancelled = false;
     studentService
       .getStudentById(studentId)
       .then((res) => {
-        if (!cancelled) setDocuments(Array.isArray(res?.documents) ? res.documents : []);
+        if (!cancelled) setFetchedDocs(Array.isArray(res?.documents) ? res.documents : []);
       })
       .catch(() => {
-        if (!cancelled) setDocuments([]);
+        if (!cancelled) setFetchedDocs([]);
       })
       .finally(() => {
         if (!cancelled) setLoadedStudentId(studentId);
@@ -42,7 +54,7 @@ export function StudentDocumentsTab({ studentId }: StudentDocumentsTabProps) {
     return () => {
       cancelled = true;
     };
-  }, [studentId]);
+  }, [studentId, initialDocuments]);
 
   const handleFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -62,7 +74,8 @@ export function StudentDocumentsTab({ studentId }: StudentDocumentsTabProps) {
         fileData,
         file.size,
       );
-      setDocuments((prev) => [...prev, uploaded]);
+      setLocalOverrides({ studentId, items: [...documents, uploaded] });
+      onDocumentsChanged?.();
       toast.success(`Uploaded "${file.name}"`);
     } catch (err: any) {
       toast.error(err?.message || 'Document upload failed.');
@@ -83,7 +96,8 @@ export function StudentDocumentsTab({ studentId }: StudentDocumentsTabProps) {
   const handleDelete = async (docId: string) => {
     try {
       await studentService.deleteDocument(studentId, docId);
-      setDocuments((prev) => prev.filter((d) => d.id !== docId));
+      setLocalOverrides({ studentId, items: documents.filter((d) => d.id !== docId) });
+      onDocumentsChanged?.();
       toast.success('Document removed.');
     } catch {
       toast.error('Failed to delete document.');
@@ -109,14 +123,16 @@ export function StudentDocumentsTab({ studentId }: StudentDocumentsTabProps) {
           <h3 className="text-xl font-bold text-slate-800">Document Vault</h3>
           <p className="text-sm text-slate-500">Manage securely stored documents and KYC files</p>
         </div>
-        <Button
-          disabled={isUploading}
-          onClick={() => fileInputRef.current?.click()}
-          className="gap-2 gradient-indigo text-white shadow-colored-indigo hover:scale-[1.02] transition-all"
-        >
-          {isUploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
-          Upload Document
-        </Button>
+        {canEditStudent && (
+          <Button
+            disabled={isUploading}
+            onClick={() => fileInputRef.current?.click()}
+            className="gap-2 gradient-indigo text-white shadow-colored-indigo hover:scale-[1.02] transition-all"
+          >
+            {isUploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
+            Upload Document
+          </Button>
+        )}
       </div>
 
       {isLoading ? (
@@ -158,31 +174,35 @@ export function StudentDocumentsTab({ studentId }: StudentDocumentsTabProps) {
                     <Download className="h-3 w-3 mr-1.5" />
                     Download
                   </Button>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => handleDelete(doc.id)}
-                    className="h-8 w-8 p-0 text-slate-400 hover:text-rose-600 hover:bg-rose-50"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </Button>
+                  {canEditStudent && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => handleDelete(doc.id)}
+                      className="h-8 w-8 p-0 text-slate-400 hover:text-rose-600 hover:bg-rose-50"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </Button>
+                  )}
                 </div>
               </CardContent>
             </Card>
           ))}
 
-          <Card
-            onClick={() => fileInputRef.current?.click()}
-            className="border-2 border-dashed border-slate-200 shadow-none hover:border-indigo-300 hover:bg-indigo-50/50 transition-all cursor-pointer flex flex-col items-center justify-center min-h-[200px]"
-          >
-            <CardContent className="p-6 flex flex-col items-center text-center space-y-2">
-              <div className="h-11 w-11 rounded-full bg-indigo-100 flex items-center justify-center text-indigo-600">
-                <Upload className="h-5 w-5" />
-              </div>
-              <p className="text-sm font-semibold text-slate-700">Click to Upload Certificate</p>
-              <p className="text-xs text-slate-400">Transfer Certificate, Birth Certificate, Aadhaar</p>
-            </CardContent>
-          </Card>
+          {canEditStudent && (
+            <Card
+              onClick={() => fileInputRef.current?.click()}
+              className="border-2 border-dashed border-slate-200 shadow-none hover:border-indigo-300 hover:bg-indigo-50/50 transition-all cursor-pointer flex flex-col items-center justify-center min-h-[200px]"
+            >
+              <CardContent className="p-6 flex flex-col items-center text-center space-y-2">
+                <div className="h-11 w-11 rounded-full bg-indigo-100 flex items-center justify-center text-indigo-600">
+                  <Upload className="h-5 w-5" />
+                </div>
+                <p className="text-sm font-semibold text-slate-700">Click to Upload Certificate</p>
+                <p className="text-xs text-slate-400">Transfer Certificate, Birth Certificate, Aadhaar</p>
+              </CardContent>
+            </Card>
+          )}
         </div>
       )}
     </div>

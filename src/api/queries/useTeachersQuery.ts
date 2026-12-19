@@ -4,6 +4,8 @@ import { CACHE_TTL } from '../queryClient';
 import { syncAfterMutation } from '../crossModuleSync';
 import { teacherService, TeacherDTO, TeacherFilterParams, CreateTeacherPayload } from '../services/teacherService';
 import { useEmployeeStore } from '@/store';
+import { toast } from '@/components/ui/Toast';
+import { getApiErrorMessage } from '@/utils/errorUtils';
 
 const EMPTY_ARRAY: TeacherDTO[] = [];
 
@@ -74,6 +76,9 @@ export function useCreateTeacher() {
       }
       syncAfterMutation('TEACHER');
     },
+    onError: (err) => {
+      toast.error(getApiErrorMessage(err, 'Failed to create staff profile.'));
+    },
   });
 }
 
@@ -92,6 +97,9 @@ export function useOnboardTeacher() {
       }
       syncAfterMutation('TEACHER');
     },
+    onError: (err) => {
+      toast.error(getApiErrorMessage(err, 'Failed to onboard staff profile.'));
+    },
   });
 }
 
@@ -104,7 +112,11 @@ export function useUpdateTeacher() {
     onSuccess: (updated, { id }) => {
       if (updated?.id) {
         useEmployeeStore.getState().upsertEntity(updated);
-        queryClient.setQueryData(queryKeys.teachers.detail(id), updated);
+        queryClient.setQueryData(queryKeys.teachers.detail(id), (prev: any) =>
+          prev && typeof prev === 'object' && 'staff' in prev && prev.staff
+            ? { ...prev, staff: { ...prev.staff, ...updated } }
+            : updated,
+        );
         queryClient.setQueriesData<TeacherDTO[]>(
           { queryKey: queryKeys.teachers.lists() },
           (old) => (Array.isArray(old) ? old.map((t) => (t.id === id ? { ...t, ...updated } : t)) : old),
@@ -113,6 +125,10 @@ export function useUpdateTeacher() {
         queryClient.invalidateQueries({ queryKey: queryKeys.teachers.detail(id) });
         queryClient.invalidateQueries({ queryKey: queryKeys.teachers.lists() });
       }
+      syncAfterMutation('TEACHER');
+    },
+    onError: (err) => {
+      toast.error(getApiErrorMessage(err, 'Failed to update staff profile.'));
     },
   });
 }
@@ -129,6 +145,10 @@ export function useDeleteTeacher() {
         { queryKey: queryKeys.teachers.lists() },
         (old) => (Array.isArray(old) ? old.filter((t) => t.id !== id) : old),
       );
+      syncAfterMutation('TEACHER');
+    },
+    onError: (err) => {
+      toast.error(getApiErrorMessage(err, 'Failed to delete staff member.'));
     },
   });
 }

@@ -63,6 +63,17 @@ export function isSuperOrPlatformAdmin(
   return Array.isArray(permissions) && permissions.includes('*');
 }
 
+export function isFlutterOnlyPortalRole(
+  user?: PermissionUserShape | null,
+  permissions?: string[] | null,
+): boolean {
+  if (!user) return false;
+  const effective = resolveEffectivePermissions(user, permissions);
+  if (isSuperOrPlatformAdmin(user, effective)) return false;
+  const roleKey = getNormalizedRoleKey(user);
+  return roleKey === 'PARENT' || roleKey === 'TEACHER';
+}
+
 export function resolveEffectivePermissions(
   user?: PermissionUserShape | null,
   permissions?: string[] | null,
@@ -115,11 +126,12 @@ export function resolvePostLoginLandingRoute(
   user?: PermissionUserShape | null,
   permissions?: string[] | null,
 ): string {
+  const effective = resolveEffectivePermissions(user, permissions);
+  if (isFlutterOnlyPortalRole(user, effective)) return ROUTES.LOGIN;
+
   const roleKey = getNormalizedRoleKey(user);
-  if (roleKey === 'PARENT') return ROUTES.PARENT_PORTAL;
   if (roleKey === 'STUDENT') return ROUTES.STUDENT_PORTAL;
 
-  const effective = resolveEffectivePermissions(user, permissions);
   if (isSuperOrPlatformAdmin(user, effective)) return ROUTES.ADMIN_DASHBOARD;
 
   const candidates: Array<{ path: string; perms: readonly string[] }> = [

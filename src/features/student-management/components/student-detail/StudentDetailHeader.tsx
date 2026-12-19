@@ -10,6 +10,7 @@ import { StudentTcModal } from '../StudentTcModal';
 import { StudentIdCardModal } from '../StudentIdCardModal';
 import { StudentReportCardModal } from '../StudentReportCardModal';
 import { useUpdateStudentStatus } from '@/api/queries/useStudentsQuery';
+import { usePermission } from '@/shared/hooks/usePermission';
 import { toast } from '@/components/ui/Toast';
 
 interface StudentDetailHeaderProps {
@@ -19,10 +20,16 @@ interface StudentDetailHeaderProps {
 }
 
 export function StudentDetailHeader({ student, onClose, onStatusUpdated }: StudentDetailHeaderProps) {
+  const { can } = usePermission();
+  const canUpdateStudent = can('students.update');
   const [isTcOpen, setIsTcOpen] = useState(false);
   const [isIdCardOpen, setIsIdCardOpen] = useState(false);
   const [isReportCardOpen, setIsReportCardOpen] = useState(false);
-  const [currentStatus, setCurrentStatus] = useState<string>(student.status || 'Active');
+  const [statusOverride, setStatusOverride] = useState<{ studentId: string; status: string } | null>(null);
+  const currentStatus =
+    statusOverride && statusOverride.studentId === student.id
+      ? statusOverride.status
+      : (student.status || 'Active');
   const statusMutation = useUpdateStudentStatus();
 
   const handleStatusChange = async (val: string) => {
@@ -32,7 +39,7 @@ export function StudentDetailHeader({ student, onClose, onStatusUpdated }: Stude
         id: student.id,
         payload: { status: apiStatus },
       });
-      setCurrentStatus(val);
+      setStatusOverride({ studentId: student.id, status: val });
       onStatusUpdated?.(val);
       toast.success(`Student status updated to ${val}.`);
     } catch (e: any) {
@@ -67,18 +74,20 @@ export function StudentDetailHeader({ student, onClose, onStatusUpdated }: Stude
                   <CheckCircle className="h-3 w-3" />
                   {currentStatus}
                 </Badge>
-                <Select value={currentStatus} onValueChange={handleStatusChange} disabled={statusMutation.isPending}>
-                  <SelectTrigger className="h-7 w-[135px] text-xs rounded-lg bg-white border-slate-200">
-                    <SelectValue placeholder="Change status" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="Active">Active</SelectItem>
-                    <SelectItem value="Inactive">Inactive</SelectItem>
-                    <SelectItem value="Suspended">Suspended</SelectItem>
-                    <SelectItem value="Alumni">Alumni</SelectItem>
-                    <SelectItem value="Transferred">Transferred</SelectItem>
-                  </SelectContent>
-                </Select>
+                {canUpdateStudent && (
+                  <Select value={currentStatus} onValueChange={handleStatusChange} disabled={statusMutation.isPending}>
+                    <SelectTrigger className="h-7 w-[135px] text-xs rounded-lg bg-white border-slate-200">
+                      <SelectValue placeholder="Change status" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="Active">Active</SelectItem>
+                      <SelectItem value="Inactive">Inactive</SelectItem>
+                      <SelectItem value="Suspended">Suspended</SelectItem>
+                      <SelectItem value="Alumni">Alumni</SelectItem>
+                      <SelectItem value="Transferred">Transferred</SelectItem>
+                    </SelectContent>
+                  </Select>
+                )}
               </div>
               <div className="text-sm text-slate-600 flex flex-wrap gap-x-5 gap-y-1">
                 <div className="flex items-center gap-2">
@@ -160,6 +169,10 @@ export function StudentDetailHeader({ student, onClose, onStatusUpdated }: Stude
       student={student}
       isOpen={isTcOpen}
       onClose={() => setIsTcOpen(false)}
+      onIssued={() => {
+        setStatusOverride({ studentId: student.id, status: 'Transferred' });
+        onStatusUpdated?.('Transferred');
+      }}
     />
 
     <StudentIdCardModal

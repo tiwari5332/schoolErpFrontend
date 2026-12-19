@@ -7,7 +7,8 @@ import { Button } from '@/components/ui/button';
 import authService from '@/api/services/authService';
 import useAppStore, { useSchoolStore } from '@/store';
 import { ROUTES } from '@/shared/constants/routes';
-import { resolvePostLoginLandingRoute } from '@/shared/utils/permissions';
+import { isFlutterOnlyPortalRole, resolvePostLoginLandingRoute } from '@/shared/utils/permissions';
+import { clearAuthSession, getStoredAuthToken, getStoredRefreshToken } from '@/utils/authStorage';
 import { getApiErrorMessage } from '@/utils/errorUtils';
 import { toast } from '@/components/ui/Toast';
 
@@ -64,8 +65,25 @@ export function ForceChangePasswordForm() {
       setMustChangePassword(false, null);
       await useSchoolStore.getState().fetchMeOnce(true).catch(() => {});
       const latestState = useAppStore.getState();
+      const targetUser = latestState.user || user;
+      const targetPermissions = latestState.permissions || permissions;
+
+      if (isFlutterOnlyPortalRole(targetUser, targetPermissions)) {
+        const currentToken = getStoredAuthToken() || latestState.token || token;
+        const currentRefresh = getStoredRefreshToken();
+        await authService.logout(currentRefresh || undefined, currentToken || undefined).catch(() => {});
+        clearAuthSession();
+        clearSession();
+        toast.info(
+          'Password updated! Parent and Teacher accounts should now sign in on the EduPulse Flutter App / PWA.',
+          6000,
+        );
+        navigate(ROUTES.LOGIN, { replace: true });
+        return;
+      }
+
       toast.success('Password updated successfully. Welcome!');
-      navigate(resolvePostLoginLandingRoute(latestState.user || user, latestState.permissions || permissions), {
+      navigate(resolvePostLoginLandingRoute(targetUser, targetPermissions), {
         replace: true,
       });
     } catch (err: any) {
@@ -76,7 +94,10 @@ export function ForceChangePasswordForm() {
   };
 
   const handleSignOut = () => {
-    authService.logout().catch(() => {});
+    const currentToken = getStoredAuthToken() || token;
+    const currentRefresh = getStoredRefreshToken();
+    authService.logout(currentRefresh || undefined, currentToken || undefined).catch(() => {});
+    clearAuthSession();
     clearSession();
     navigate(ROUTES.LOGIN, { replace: true });
   };

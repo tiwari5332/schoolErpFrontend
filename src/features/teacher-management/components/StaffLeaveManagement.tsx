@@ -19,13 +19,14 @@ import { usePermission } from '@/shared/hooks/usePermission';
 
 interface StaffLeaveManagementProps {
   teachers: Teacher[];
+  onLeavesChanged?: () => void;
 }
 
 const LEAVE_TYPES = ['CASUAL', 'SICK', 'EARNED', 'UNPAID', 'MATERNITY', 'OTHER'] as const;
 
-export function StaffLeaveManagement({ teachers }: StaffLeaveManagementProps) {
+export function StaffLeaveManagement({ teachers, onLeavesChanged }: StaffLeaveManagementProps) {
   const { can, canAny } = usePermission();
-  const canViewLeaves = canAny(['leave.apply', 'leave.approve']);
+  const canViewLeaves = canAny(['leave.apply', 'leave.approve', 'leave.view', 'staff.view']);
   const canApplyForOthers = canAny(['leave.approve', 'staff.update']);
   const canDecideLeaves = can('leave.approve');
   const canCancelLeaves = canAny(['leave.apply', 'leave.approve']);
@@ -52,23 +53,23 @@ export function StaffLeaveManagement({ teachers }: StaffLeaveManagementProps) {
   const [decisionNote, setDecisionNote] = useState('');
   const [deciding, setDeciding] = useState(false);
 
-  const [loadedFilter, setLoadedFilter] = useState<string>('');
-  const loading = canViewLeaves && loadedFilter !== statusFilter;
+  const [hasLoaded, setHasLoaded] = useState(false);
+  const loading = canViewLeaves && !hasLoaded;
 
   const loadLeaves = React.useCallback(() => {
     if (!canViewLeaves) return;
     teacherService
-      .getLeaves(statusFilter !== 'ALL' ? { status: statusFilter } : {})
+      .getLeaves({ pageSize: 100 })
       .then((items) => setLeaves(Array.isArray(items) ? items : []))
       .catch(() => setLeaves([]))
-      .finally(() => setLoadedFilter(statusFilter));
-  }, [canViewLeaves, statusFilter]);
+      .finally(() => setHasLoaded(true));
+  }, [canViewLeaves]);
 
   useEffect(() => {
     if (!canViewLeaves) return;
     let cancelled = false;
     teacherService
-      .getLeaves(statusFilter !== 'ALL' ? { status: statusFilter } : {})
+      .getLeaves({ pageSize: 100 })
       .then((items) => {
         if (!cancelled) setLeaves(Array.isArray(items) ? items : []);
       })
@@ -76,12 +77,12 @@ export function StaffLeaveManagement({ teachers }: StaffLeaveManagementProps) {
         if (!cancelled) setLeaves([]);
       })
       .finally(() => {
-        if (!cancelled) setLoadedFilter(statusFilter);
+        if (!cancelled) setHasLoaded(true);
       });
     return () => {
       cancelled = true;
     };
-  }, [canViewLeaves, statusFilter]);
+  }, [canViewLeaves]);
 
   const handleApplySubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -119,6 +120,7 @@ export function StaffLeaveManagement({ teachers }: StaffLeaveManagementProps) {
         reason: '',
       });
       loadLeaves();
+      onLeavesChanged?.();
     } catch (err: any) {
       toast.error(err?.response?.data?.error?.message || err?.message || 'Failed to apply leave');
     } finally {
@@ -135,6 +137,7 @@ export function StaffLeaveManagement({ teachers }: StaffLeaveManagementProps) {
       setDecisionModal(null);
       setDecisionNote('');
       loadLeaves();
+      onLeavesChanged?.();
     } catch (err: any) {
       toast.error(err?.response?.data?.error?.message || err?.message || 'Failed to update leave decision');
     } finally {
@@ -147,12 +150,14 @@ export function StaffLeaveManagement({ teachers }: StaffLeaveManagementProps) {
       await teacherService.cancelLeave(leaveId);
       toast.success('Leave request cancelled');
       loadLeaves();
+      onLeavesChanged?.();
     } catch (err: any) {
       toast.error(err?.message || 'Failed to cancel leave');
     }
   };
 
   const filteredLeaves = leaves.filter((lv) => {
+    if (statusFilter !== 'ALL' && lv.status !== statusFilter) return false;
     if (!searchTerm.trim()) return true;
     const q = searchTerm.toLowerCase();
     return (

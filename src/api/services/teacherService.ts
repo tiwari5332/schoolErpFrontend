@@ -96,6 +96,7 @@ export interface TeacherDTO {
   subjects: string[];
   classes: string[];
   experience?: string;
+  experienceYears?: number | null;
   qualification?: string;
   status: 'Active' | 'On Leave' | 'Inactive';
   rawStatus?: StaffLifecycleStatus;
@@ -285,7 +286,15 @@ export function getStaffCompensation(rawStaff: any) {
   };
 }
 
+export interface PayrollBreakdownItemDTO {
+  label: string;
+  amount: number;
+}
+
 export interface PayrollBreakdownDTO {
+  monthLabel?: string;
+  earnings?: PayrollBreakdownItemDTO[];
+  deductions?: PayrollBreakdownItemDTO[];
   monthWorkingDays: number;
   calendarDays: number;
   holidayDays: number;
@@ -386,19 +395,59 @@ const EXTENDED_FIELDS = [
   'leaveTemplate',
   'leaveTemplateId',
   'photoUrl',
+  'signatureImage',
   'achievements',
   'notes',
 ] as const;
 
-function pickExtendedFields(source: Record<string, any>): Record<string, any> {
+const NULLABLE_EXTENDED_FIELDS = new Set<string>([
+  'employeeType',
+  'reportingManager',
+  'workLocation',
+  'experienceYears',
+  'address',
+  'emergencyContact',
+  'bloodGroup',
+  'aadharNumber',
+  'panNumber',
+  'bankName',
+  'bankAccountNumber',
+  'ifscCode',
+  'esiNumber',
+  'pfNumber',
+  'uanNumber',
+  'startTime',
+  'endTime',
+  'salaryTemplate',
+  'salaryConfig',
+  'leaveTemplate',
+  'leaveTemplateId',
+  'photoUrl',
+  'signatureImage',
+  'notes',
+]);
+
+export function pickExtendedFields(
+  source: Record<string, any>,
+  options: { allowClear?: boolean } = {},
+): Record<string, any> {
+  const { allowClear = false } = options;
   const out: Record<string, any> = {};
   for (const key of EXTENDED_FIELDS) {
-    if (source[key] !== undefined && source[key] !== '') {
-      out[key] = source[key];
+    const val = source[key];
+    if (val === undefined) continue;
+    if (val === '' || val === null) {
+      if (allowClear && NULLABLE_EXTENDED_FIELDS.has(key)) {
+        out[key] = null;
+      }
+      continue;
     }
+    out[key] = val;
   }
   if (!out.photoUrl && typeof source.avatar === 'string' && source.avatar) {
     out.photoUrl = source.avatar;
+  } else if (allowClear && out.photoUrl === undefined && (source.photoUrl === '' || source.avatar === '')) {
+    out.photoUrl = null;
   }
   return out;
 }
@@ -428,10 +477,29 @@ function normalizeStatusToUi(status?: string): 'Active' | 'On Leave' | 'Inactive
   return 'Active';
 }
 
-function normalizeTeacher(raw: any, index = 0): TeacherDTO {
+export function normalizeStaffStatusToApi(
+  status?: string,
+  previousRawStatus?: StaffLifecycleStatus | string,
+): StaffLifecycleStatus | undefined {
+  if (!status) return undefined;
+  const s = String(status).trim().toUpperCase().replace(/\s+/g, '_');
+  if (s === 'ACTIVE') return 'ACTIVE';
+  if (s === 'ON_LEAVE' || s === 'LEAVE') return 'ON_LEAVE';
+  if (s === 'RESIGNED') return 'RESIGNED';
+  if (s === 'TERMINATED') return 'TERMINATED';
+  if (s === 'INACTIVE') {
+    const prev = String(previousRawStatus || '').trim().toUpperCase();
+    if (prev === 'TERMINATED') return 'TERMINATED';
+    if (prev === 'RESIGNED') return 'RESIGNED';
+    return 'RESIGNED';
+  }
+  return undefined;
+}
+
+export function normalizeTeacher(raw: any, index = 0): TeacherDTO {
   const fullName = raw?.fullName || raw?.name || [raw?.firstName, raw?.lastName].filter(Boolean).join(' ') || 'Staff Member';
   const assignments: StaffAssignmentDTO[] = Array.isArray(raw?.assignments) ? raw.assignments : [];
-  const subjectLabel = raw?.designation || 'Faculty';
+  const designationLabel = raw?.designation || 'Faculty';
 
   const derivedClasses = assignments
     .map((a) => {
@@ -446,6 +514,17 @@ function normalizeTeacher(raw: any, index = 0): TeacherDTO {
   );
 
   const rawStatus = String(raw?.status || 'ACTIVE').toUpperCase() as StaffLifecycleStatus;
+  const rawExpYears = raw?.experienceYears;
+  const parsedExpYears =
+    rawExpYears !== undefined && rawExpYears !== null && rawExpYears !== '' && Number.isFinite(Number(rawExpYears))
+      ? Number(rawExpYears)
+      : null;
+  const experienceDisplay =
+    parsedExpYears !== null
+      ? `${parsedExpYears} yrs`
+      : typeof raw?.experience === 'string' && raw.experience.trim()
+        ? raw.experience.trim()
+        : '';
 
   return {
     ...raw,
@@ -456,19 +535,19 @@ function normalizeTeacher(raw: any, index = 0): TeacherDTO {
     email: raw?.email || '',
     phone: raw?.phone || '',
     department: raw?.department || 'Academic',
-    designation: subjectLabel,
-    subject: subjectLabel,
+    designation: designationLabel,
+    subject: designationLabel,
     subjects:
       Array.isArray(raw?.subjects) && raw.subjects.length > 0
         ? raw.subjects
-        : derivedSubjects.length > 0
-          ? derivedSubjects
-          : [subjectLabel],
+        : derivedSubjects,
     classes:
       Array.isArray(raw?.classes) && raw.classes.length > 0
         ? raw.classes
         : Array.from(new Set(derivedClasses)),
     assignments,
+    experienceYears: parsedExpYears,
+    experience: experienceDisplay,
     joiningDate: raw?.joiningDate || '',
     joinDate: raw?.joiningDate || '',
     salaryGrade: raw?.salaryGrade || null,
@@ -492,15 +571,45 @@ async function resolveDefaultRoleId(preferred?: string): Promise<string> {
 }
 
 export const teacherService = {
-  async getTeachers(params: TeacherFilterParams = {}): Promise<TeacherDTO[]> {
-    const apiParams: any = { pageSize: 200, page: 1 };
-    if (params.search) apiParams.q = params.search;
-    if (params.department && params.department !== 'all') apiParams.department = params.department;
-    if (params.status && params.status !== 'all') apiParams.status = String(params.status).toUpperCase().replace(/\s+/g, '_');
+  async getTeachers(params: TeacherFilterParams & { page?: number; pageSize?: number } = {}): Promise<TeacherDTO[]> {
+    const pageSize = params.pageSize ?? 200;
+    const baseParams: Record<string, any> = { pageSize };
+    if (params.search) baseParams.q = params.search;
+    if (params.department && params.department !== 'all') baseParams.department = params.department;
+    if (params.status && params.status !== 'all') {
+      const apiStatus = normalizeStaffStatusToApi(params.status);
+      baseParams.status = apiStatus || String(params.status).toUpperCase().replace(/\s+/g, '_');
+    }
 
-    const response = await httpClient.get<any>(API_ROUTES.STAFF, { params: apiParams });
-    const list = response.data?.data?.items || response.data?.items || response.data?.data || response.data || [];
-    return Array.isArray(list) ? list.map(normalizeTeacher) : [];
+    if (params.page) {
+      const response = await httpClient.get<any>(API_ROUTES.STAFF, {
+        params: { ...baseParams, page: params.page },
+      });
+      const list = response.data?.data?.items || response.data?.items || response.data?.data || response.data || [];
+      return Array.isArray(list) ? list.map(normalizeTeacher) : [];
+    }
+
+    const collected: any[] = [];
+    let page = 1;
+    let totalPages = 1;
+    const maxPages = 50;
+    while (page <= totalPages && page <= maxPages) {
+      const response = await httpClient.get<any>(API_ROUTES.STAFF, {
+        params: { ...baseParams, page },
+      });
+      const list = response.data?.data?.items || response.data?.items || response.data?.data || response.data || [];
+      if (Array.isArray(list)) collected.push(...list);
+      const meta = response.data?.meta || response.data?.data?.meta;
+      const reportedTotalPages = Number(meta?.totalPages);
+      if (Number.isFinite(reportedTotalPages) && reportedTotalPages >= 1) {
+        totalPages = reportedTotalPages;
+      } else {
+        break;
+      }
+      if (!Array.isArray(list) || list.length === 0) break;
+      page += 1;
+    }
+    return collected.map(normalizeTeacher);
   },
 
   async getTeacherById(id: string): Promise<any> {
@@ -547,13 +656,16 @@ export const teacherService = {
       joiningDate: toIsoDate(teacher.joiningDate || teacher.dateOfJoining, new Date().toISOString().split('T')[0]),
       qualification: teacher.qualification || undefined,
       salaryGrade: teacher.salaryGrade ?? undefined,
+      ...(normalizeStaffStatusToApi(teacher.status, teacher.rawStatus)
+        ? { status: normalizeStaffStatusToApi(teacher.status, teacher.rawStatus) }
+        : {}),
       roleId,
       ...(teacher.roleKey ? { roleKey: teacher.roleKey } : roleId === 'rol_sys_teacher' ? { roleKey: 'TEACHER' } : {}),
       ...(teacher.roleName ? { roleName: teacher.roleName } : {}),
       createLogin: teacher.createLogin !== undefined ? Boolean(teacher.createLogin) : true,
       ...(cleanPin ? { payrollPin: cleanPin } : {}),
       assignments: Array.isArray(teacher.assignments) ? teacher.assignments : [],
-      ...pickExtendedFields(teacher),
+      ...pickExtendedFields(teacher, { allowClear: false }),
     };
 
     const response = await httpClient.post<any>(API_ROUTES.STAFF, payload);
@@ -567,7 +679,7 @@ export const teacherService = {
 
   async updateTeacher(id: string, updates: Partial<CreateTeacherPayload | TeacherDTO>): Promise<TeacherDTO> {
     const payload: any = {
-      ...pickExtendedFields(updates),
+      ...pickExtendedFields(updates, { allowClear: true }),
     };
 
     if (updates.name || updates.employeeName || updates.firstName || updates.lastName) {
@@ -577,13 +689,21 @@ export const teacherService = {
     }
     if (updates.designation || updates.subject) payload.designation = updates.designation || updates.subject;
     if (updates.department) payload.department = updates.department;
-    if (updates.email && String(updates.email).includes('@')) payload.email = String(updates.email).trim();
-    if (updates.qualification !== undefined) payload.qualification = updates.qualification;
+    if (updates.email !== undefined) {
+      const trimmedEmail = String(updates.email || '').trim();
+      if (trimmedEmail === '') payload.email = null;
+      else if (trimmedEmail.includes('@')) payload.email = trimmedEmail;
+    }
+    if (updates.qualification !== undefined) payload.qualification = updates.qualification === '' ? null : updates.qualification;
     if (updates.dob || updates.dateOfBirth) payload.dob = toIsoDate(updates.dob || updates.dateOfBirth);
     if (updates.joiningDate || updates.dateOfJoining) payload.joiningDate = toIsoDate(updates.joiningDate || updates.dateOfJoining);
     if (updates.gender) {
       const rawGender = String(updates.gender).toUpperCase();
       payload.gender = rawGender === 'FEMALE' ? 'FEMALE' : rawGender === 'OTHER' ? 'OTHER' : 'MALE';
+    }
+    const mappedStatus = normalizeStaffStatusToApi(updates.status, (updates as any).rawStatus);
+    if (mappedStatus) {
+      payload.status = mappedStatus;
     }
 
     const rawPhone = String(updates.phone || updates.phoneNumber || updates.loginMsisdn || '').replace(/\D/g, '').slice(-10);
@@ -629,9 +749,42 @@ export const teacherService = {
     return { success: true };
   },
 
-  async getLeaves(params: { status?: string; staffId?: string; pageSize?: number } = {}): Promise<any[]> {
-    const res = await httpClient.get<any>(API_ROUTES.LEAVES, { params: { pageSize: 100, ...params } });
-    return res.data?.data?.items || res.data?.items || [];
+  async getLeaves(params: { status?: string; staffId?: string; page?: number; pageSize?: number } = {}): Promise<any[]> {
+    const pageSize = params.pageSize ?? 100;
+    const baseParams: Record<string, any> = {
+      pageSize,
+      ...(params.status ? { status: params.status } : {}),
+      ...(params.staffId ? { staffId: params.staffId } : {}),
+    };
+
+    if (params.page) {
+      const res = await httpClient.get<any>(API_ROUTES.LEAVES, {
+        params: { ...baseParams, page: params.page },
+      });
+      return res.data?.data?.items || res.data?.items || [];
+    }
+
+    const collected: any[] = [];
+    let page = 1;
+    let totalPages = 1;
+    const maxPages = 50;
+    while (page <= totalPages && page <= maxPages) {
+      const res = await httpClient.get<any>(API_ROUTES.LEAVES, {
+        params: { ...baseParams, page },
+      });
+      const items = res.data?.data?.items || res.data?.items || [];
+      if (Array.isArray(items)) collected.push(...items);
+      const meta = res.data?.meta || res.data?.data?.meta;
+      const reportedTotalPages = Number(meta?.totalPages);
+      if (Number.isFinite(reportedTotalPages) && reportedTotalPages >= 1) {
+        totalPages = reportedTotalPages;
+      } else {
+        break;
+      }
+      if (!Array.isArray(items) || items.length === 0) break;
+      page += 1;
+    }
+    return collected;
   },
 
   async applyLeave(payload: { staffId?: string; type: string; fromDate: string; toDate: string; reason: string; halfDay?: boolean }): Promise<any> {

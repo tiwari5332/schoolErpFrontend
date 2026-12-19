@@ -41,6 +41,7 @@ interface PayslipManagementProps {
 export function PayslipManagement({ teachers }: PayslipManagementProps) {
   const navigate = useNavigate();
   const { can, canAny } = usePermission();
+  const canViewPayroll = canAny(['payroll.view', 'payroll.generate', 'payroll.pay']);
   const canGenerate = can('payroll.generate');
   const canMarkPaid = can('payroll.pay');
   const canViewSchedule = canAny(['payroll.view', 'hr.settings.manage']);
@@ -65,8 +66,8 @@ export function PayslipManagement({ teachers }: PayslipManagementProps) {
 
   const [loadedKey, setLoadedKey] = useState('');
   const [manualLoading, setManualLoading] = useState(false);
-  const currentKey = `${selectedMonth}:${statusFilter}`;
-  const loading = manualLoading || loadedKey !== currentKey;
+  const currentKey = selectedMonth;
+  const loading = canViewPayroll && (manualLoading || loadedKey !== currentKey);
   const [running, setRunning] = useState(false);
   const [runningDue, setRunningDue] = useState(false);
   const [payingId, setPayingId] = useState<string | null>(null);
@@ -81,25 +82,25 @@ export function PayslipManagement({ teachers }: PayslipManagementProps) {
   const [skippedStaffList, setSkippedStaffList] = useState<SkippedStaffDiagnostic[]>([]);
   const [isSkippedOpen, setIsSkippedOpen] = useState(false);
 
-  const fetchPayslips = useCallback(async (month: string, status: 'ALL' | 'GENERATED' | 'PAID') => {
-    const key = `${month}:${status}`;
+  const fetchPayslips = useCallback(async (month: string) => {
+    if (!canViewPayroll) return;
     setManualLoading(true);
     try {
-      const list = await teacherService.getPayrollRuns({ month, status });
+      const list = await teacherService.getPayrollRuns({ month, pageSize: 200 });
       setPayslips(Array.isArray(list) ? list : []);
     } catch {
       setPayslips([]);
     } finally {
-      setLoadedKey(key);
+      setLoadedKey(month);
       setManualLoading(false);
     }
-  }, []);
+  }, [canViewPayroll]);
 
   useEffect(() => {
+    if (!canViewPayroll) return;
     let cancelled = false;
-    const key = `${selectedMonth}:${statusFilter}`;
     teacherService
-      .getPayrollRuns({ month: selectedMonth, status: statusFilter })
+      .getPayrollRuns({ month: selectedMonth, pageSize: 200 })
       .then((list) => {
         if (!cancelled) setPayslips(Array.isArray(list) ? list : []);
       })
@@ -107,12 +108,12 @@ export function PayslipManagement({ teachers }: PayslipManagementProps) {
         if (!cancelled) setPayslips([]);
       })
       .finally(() => {
-        if (!cancelled) setLoadedKey(key);
+        if (!cancelled) setLoadedKey(selectedMonth);
       });
     return () => {
       cancelled = true;
     };
-  }, [selectedMonth, statusFilter]);
+  }, [canViewPayroll, selectedMonth]);
 
   useEffect(() => {
     let cancelled = false;
@@ -166,9 +167,18 @@ export function PayslipManagement({ teachers }: PayslipManagementProps) {
     return { totalRuns: payslipByStaffId.size, paidCount, generatedCount, totalNet };
   }, [payslipByStaffId]);
 
+  const activeTeachers = useMemo(
+    () => teachers.filter((t) => String(t.status || 'Active').toLowerCase() === 'active'),
+    [teachers],
+  );
+
   const filteredTeachers = useMemo(() => {
     const query = searchTerm.trim().toLowerCase();
     return teachers.filter((teacher) => {
+      const run = payslipByStaffId.get(teacher.id);
+      const isActive = String(teacher.status || 'Active').toLowerCase() === 'active';
+      // Hide inactive/resigned staff unless they already have a payroll run for the selected month
+      if (!isActive && !run) return false;
       if (query) {
         const matchesQuery =
           teacher.name.toLowerCase().includes(query) ||
@@ -177,7 +187,6 @@ export function PayslipManagement({ teachers }: PayslipManagementProps) {
         if (!matchesQuery) return false;
       }
       if (statusFilter !== 'ALL') {
-        const run = payslipByStaffId.get(teacher.id);
         return Boolean(run && run.status === statusFilter);
       }
       return true;
@@ -221,7 +230,7 @@ export function PayslipManagement({ teachers }: PayslipManagementProps) {
       const skipped = Array.isArray(result.skippedStaff) ? result.skippedStaff : [];
       setSkippedStaffList(skipped.map((s) => ({ ...s, month: selectedMonth })));
 
-      await fetchPayslips(selectedMonth, statusFilter);
+      await fetchPayslips(selectedMonth);
       setIsRunModalOpen(false);
 
       const skippedCount = Number(result.skippedUnconfiguredCount ?? skipped.length ?? 0);
@@ -262,7 +271,7 @@ export function PayslipManagement({ teachers }: PayslipManagementProps) {
         setSkippedStaffList(aggregatedSkipped);
       }
 
-      await fetchPayslips(selectedMonth, statusFilter);
+      await fetchPayslips(selectedMonth);
       if (canViewSchedule) {
         teacherService.getPayrollSchedule().then(setScheduleInfo).catch(() => {});
       }
@@ -325,16 +334,31 @@ export function PayslipManagement({ teachers }: PayslipManagementProps) {
 
     const fixedDed = bd?.fixedDeductions ?? payslip.deductions;
     const lopDed = bd?.lopDeduction ?? 0;
+    const earningsRows =
+      Array.isArray(bd?.earnings) && bd.earnings.length > 0
+        ? bd.earnings.map((item) => [item.label, 'Earnings', Number(item.amount || 0).toLocaleString('en-IN')])
+        : [
+            ['Basic Pay (Pro-Rated Eligible)', 'Earnings', payslip.basicSalary.toLocaleString('en-IN')],
+            ['Allowances', 'Earnings', payslip.allowances.toLocaleString('en-IN')],
+          ];
+    const deductionRows =
+      Array.isArray(bd?.deductions) && bd.deductions.length > 0
+        ? bd.deductions.map((item) => [item.label, 'Deductions', `-${Number(item.amount || 0).toLocaleString('en-IN')}`])
+        : [
+            ['Statutory Deductions', 'Deductions', `-${fixedDed.toLocaleString('en-IN')}`],
+            ...(lopDed > 0
+              ? [['Loss of Pay (Unpaid / Quota / Late / Absent)', 'Deductions', `-${lopDed.toLocaleString('en-IN')}`]]
+              : []),
+          ];
 
     autoTable(doc, {
       startY: 68,
       head: [['Component', 'Category', 'Amount (INR)']],
       body: [
-        ['Basic Pay (Pro-Rated Eligible)', 'Earnings', payslip.basicSalary.toLocaleString('en-IN')],
-        ['Allowances (HRA, TA, DA)', 'Earnings', payslip.allowances.toLocaleString('en-IN')],
+        ...earningsRows,
         ['Gross Earned Salary', 'Earnings Total', payslip.grossSalary.toLocaleString('en-IN')],
-        ['Statutory Deductions (PF, PT, TDS)', 'Deductions', `-${fixedDed.toLocaleString('en-IN')}`],
-        ['Loss of Pay (Unpaid / Quota / Late / Absent)', 'Deductions', `-${lopDed.toLocaleString('en-IN')}`],
+        ...deductionRows,
+        ['Total Deductions', 'Deductions Total', `-${payslip.deductions.toLocaleString('en-IN')}`],
         ['Net Payable Salary', 'Net Total', payslip.netSalary.toLocaleString('en-IN')],
       ],
     });
@@ -733,14 +757,26 @@ export function PayslipManagement({ teachers }: PayslipManagementProps) {
                 <div>
                   <h4 className="font-bold text-emerald-700 bg-emerald-50 px-3 py-2 rounded-t-lg border border-emerald-100 border-b-0">Earnings</h4>
                   <div className="border border-slate-200 rounded-b-lg overflow-hidden">
-                    <div className="flex justify-between p-3 border-b text-sm">
-                      <span className="text-slate-600">Basic Pay</span>
-                      <span className="font-medium text-slate-900">{formatCurrency(selectedPayslip.payslip.basicSalary)}</span>
-                    </div>
-                    <div className="flex justify-between p-3 border-b text-sm">
-                      <span className="text-slate-600">Allowances (HRA, TA, DA)</span>
-                      <span className="font-medium text-slate-900">{formatCurrency(selectedPayslip.payslip.allowances)}</span>
-                    </div>
+                    {Array.isArray(selectedPayslip.payslip.breakdown?.earnings) &&
+                    selectedPayslip.payslip.breakdown.earnings.length > 0 ? (
+                      selectedPayslip.payslip.breakdown.earnings.map((item, idx) => (
+                        <div key={`${item.label}-${idx}`} className="flex justify-between p-3 border-b text-sm">
+                          <span className="text-slate-600">{item.label}</span>
+                          <span className="font-medium text-slate-900">{formatCurrency(Number(item.amount || 0))}</span>
+                        </div>
+                      ))
+                    ) : (
+                      <>
+                        <div className="flex justify-between p-3 border-b text-sm">
+                          <span className="text-slate-600">Basic Pay</span>
+                          <span className="font-medium text-slate-900">{formatCurrency(selectedPayslip.payslip.basicSalary)}</span>
+                        </div>
+                        <div className="flex justify-between p-3 border-b text-sm">
+                          <span className="text-slate-600">Allowances</span>
+                          <span className="font-medium text-slate-900">{formatCurrency(selectedPayslip.payslip.allowances)}</span>
+                        </div>
+                      </>
+                    )}
                     <div className="flex justify-between p-3 bg-slate-50 text-sm font-bold">
                       <span className="text-slate-900">Total Earnings</span>
                       <span className="text-emerald-600">{formatCurrency(selectedPayslip.payslip.grossSalary)}</span>
@@ -752,21 +788,33 @@ export function PayslipManagement({ teachers }: PayslipManagementProps) {
                 <div>
                   <h4 className="font-bold text-rose-700 bg-rose-50 px-3 py-2 rounded-t-lg border border-rose-100 border-b-0">Deductions</h4>
                   <div className="border border-slate-200 rounded-b-lg overflow-hidden h-full flex flex-col">
-                    <div className="flex justify-between p-3 border-b text-sm">
-                      <span className="text-slate-600">Statutory (PF, Taxes, TDS)</span>
-                      <span className="font-medium text-slate-900">
-                        {formatCurrency(selectedPayslip.payslip.breakdown?.fixedDeductions ?? selectedPayslip.payslip.deductions)}
-                      </span>
-                    </div>
-                    {(selectedPayslip.payslip.breakdown?.lopDeduction ?? 0) > 0 && (
-                      <div className="flex justify-between p-3 border-b text-sm bg-rose-50/40">
-                        <span className="text-rose-700">
-                          Loss of Pay ({selectedPayslip.payslip.lopDays}d unpaid/absent/half-day)
-                        </span>
-                        <span className="font-medium text-rose-700">
-                          {formatCurrency(selectedPayslip.payslip.breakdown?.lopDeduction ?? 0)}
-                        </span>
-                      </div>
+                    {Array.isArray(selectedPayslip.payslip.breakdown?.deductions) &&
+                    selectedPayslip.payslip.breakdown.deductions.length > 0 ? (
+                      selectedPayslip.payslip.breakdown.deductions.map((item, idx) => (
+                        <div key={`${item.label}-${idx}`} className="flex justify-between p-3 border-b text-sm">
+                          <span className="text-slate-600">{item.label}</span>
+                          <span className="font-medium text-slate-900">{formatCurrency(Number(item.amount || 0))}</span>
+                        </div>
+                      ))
+                    ) : (
+                      <>
+                        <div className="flex justify-between p-3 border-b text-sm">
+                          <span className="text-slate-600">Statutory Deductions</span>
+                          <span className="font-medium text-slate-900">
+                            {formatCurrency(selectedPayslip.payslip.breakdown?.fixedDeductions ?? selectedPayslip.payslip.deductions)}
+                          </span>
+                        </div>
+                        {(selectedPayslip.payslip.breakdown?.lopDeduction ?? 0) > 0 && (
+                          <div className="flex justify-between p-3 border-b text-sm bg-rose-50/40">
+                            <span className="text-rose-700">
+                              Loss of Pay ({selectedPayslip.payslip.lopDays}d unpaid/absent/half-day)
+                            </span>
+                            <span className="font-medium text-rose-700">
+                              {formatCurrency(selectedPayslip.payslip.breakdown?.lopDeduction ?? 0)}
+                            </span>
+                          </div>
+                        )}
+                      </>
                     )}
                     <div className="flex-grow"></div>
                     <div className="flex justify-between p-3 bg-slate-50 text-sm font-bold border-t">
@@ -898,8 +946,8 @@ export function PayslipManagement({ teachers }: PayslipManagementProps) {
                   <SelectValue placeholder="All Active Staff" />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="ALL">All Active Staff ({teachers.length})</SelectItem>
-                  {teachers.map((t) => (
+                  <SelectItem value="ALL">All Active Staff ({activeTeachers.length})</SelectItem>
+                  {activeTeachers.map((t) => (
                     <SelectItem key={t.id} value={t.id}>
                       {t.name} ({(t as any).employeeCode || t.id})
                     </SelectItem>

@@ -46,9 +46,11 @@ export function StudentReportCardModal({ student, grades, isOpen, onClose }: Stu
     examId?: string;
     examName: string;
   } | null>(null);
+  const [reportError, setReportError] = useState<{ studentId: string; message: string } | null>(null);
+  const [loadedReportKey, setLoadedReportKey] = useState('');
   const [schoolName, setSchoolName] = useState<string>('Recognized K-12 Institution');
 
-  const defaultStudentEmail = student?.email || (student as any)?.guardians?.[0]?.email || '';
+  const defaultStudentEmail = student?.email || (student as any)?.guardianEmail || (student as any)?.guardians?.[0]?.email || '';
   const recipientEmail = customEmail && customEmail.studentId === (student?.id || '') ? customEmail.email : defaultStudentEmail;
   const setRecipientEmail = (email: string) => setCustomEmail({ studentId: student?.id || '', email });
 
@@ -59,9 +61,15 @@ export function StudentReportCardModal({ student, grades, isOpen, onClose }: Stu
   const liveExamId = matchedLive ? matchedLive.examId : grades?.examId;
   const liveExamName = matchedLive ? matchedLive.examName : (grades?.examName || 'Academic Evaluation');
 
+  const reportReqKey = isOpen && student?.id ? `${student.id}:${grades?.examId || 'latest'}` : '';
+  const isFetchingReport = Boolean(reportReqKey && (!grades?.subjects || grades.subjects.length === 0) && loadedReportKey !== reportReqKey);
+  const activeReportError =
+    reportError && reportError.studentId === student?.id ? reportError.message : null;
+
   useEffect(() => {
     if (!isOpen || !student?.id) return;
     let cancelled = false;
+    const reqKey = `${student.id}:${grades?.examId || 'latest'}`;
 
     documentTemplateService
       .getTemplates('REPORT_CARD')
@@ -89,6 +97,7 @@ export function StudentReportCardModal({ student, grades, isOpen, onClose }: Stu
         })
         .then((res) => {
           if (cancelled) return;
+          setReportError(null);
           const d = res.data?.data || res.data;
           if (d && Array.isArray(d.subjects) && d.subjects.length > 0) {
             setLiveReport({
@@ -106,7 +115,14 @@ export function StudentReportCardModal({ student, grades, isOpen, onClose }: Stu
             });
           }
         })
-        .catch(() => {});
+        .catch((err: any) => {
+          if (cancelled) return;
+          const msg = err?.response?.data?.error?.message || err?.message || 'Unable to load published report card.';
+          setReportError({ studentId: student.id, message: msg });
+        })
+        .finally(() => {
+          if (!cancelled) setLoadedReportKey(reqKey);
+        });
     }
     return () => {
       cancelled = true;
@@ -272,7 +288,15 @@ export function StudentReportCardModal({ student, grades, isOpen, onClose }: Stu
 
           <div className="mb-6">
             <h4 className="text-xs font-semibold text-slate-800 mb-3 border-b pb-2 uppercase tracking-wider">Academic Performance</h4>
-            {subjectRows.length === 0 ? (
+            {isFetchingReport ? (
+              <div className="p-8 text-center text-xs text-slate-500 bg-slate-50 rounded-xl border border-slate-200 flex items-center justify-center gap-2">
+                <Loader2 className="h-4 w-4 animate-spin" /> Loading published examination marks...
+              </div>
+            ) : activeReportError ? (
+              <div className="p-6 text-center text-xs text-rose-700 bg-rose-50 rounded-xl border border-rose-200">
+                {activeReportError}
+              </div>
+            ) : subjectRows.length === 0 ? (
               <div className="p-8 text-center text-xs text-slate-400 bg-slate-50 rounded-xl border border-dashed border-slate-200">
                 No published examination marks recorded yet for this student.
               </div>

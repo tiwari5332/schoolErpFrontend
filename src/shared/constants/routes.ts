@@ -21,7 +21,6 @@ export const ROUTES = {
   PROFILE: '/admin/profile',
   SETTINGS: '/admin/settings',
   CHANGE_PASSWORD: '/change-password',
-  PARENT_PORTAL: '/portal',
   STUDENT_PORTAL: '/portal/student',
   NOT_FOUND: '*',
 } as const;

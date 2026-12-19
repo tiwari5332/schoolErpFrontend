@@ -38,7 +38,7 @@ export const GRADES = [
 export const BLOOD_GROUPS = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
 export const GENDERS = ['Male', 'Female', 'Other'];
 export const RELATIONS = ['Father', 'Mother', 'Guardian', 'Other'];
-export const STATUSES = ['Active', 'Inactive'];
+export const STATUSES = ['Active', 'Inactive', 'Suspended', 'Transferred', 'Alumni'];
 export const FEE_STATUSES = ['Paid', 'Pending', 'Overdue'];
 
 export const INITIAL_STUDENTS: Student[] = [];

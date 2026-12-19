@@ -53,6 +53,7 @@ export function TeacherList() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const { can, canAny } = usePermission();
+  const canViewStaff = can('staff.view');
   const canCreateStaff = can('staff.create');
   const canUpdateStaff = can('staff.update');
   const canViewHrPayroll = canAny(ROUTE_PERMISSIONS.HR_PAYROLL);
@@ -94,9 +95,10 @@ export function TeacherList() {
     handleDeleteConfirm,
   } = useTeacherList();
 
-  const totalTeachers = teachers.length;
-  const activeTeachersCount = teachers.filter(t => String(t.status || '').toLowerCase() === 'active').length;
-  const onLeaveTeachersCount = teachers.filter(t => String(t.status || '').toLowerCase().includes('leave')).length;
+  const totalTeachers = filteredTeachers.length;
+  const activeTeachersCount = filteredTeachers.filter(t => String(t.status || '').toLowerCase() === 'active').length;
+  const onLeaveTeachersCount = filteredTeachers.filter(t => String(t.status || '').toLowerCase().includes('leave')).length;
+  const inactiveTeachersCount = Math.max(0, totalTeachers - activeTeachersCount - onLeaveTeachersCount);
   const { selectedSession } = useSessionStore();
   const { departments: cachedDepartments } = useDepartmentsQuery({ enabled: canViewDepartments });
   const filterDepartments = useMemo(() => {
@@ -112,18 +114,20 @@ export function TeacherList() {
   const departmentsCount = filterDepartments.length || DEPARTMENTS.length;
   const nowYear = new Date().getFullYear();
   const currentSessionLabel = selectedSession?.name || (selectedSession as any)?.label || `${nowYear}-${nowYear + 1}`;
-  const newThisMonthCount = teachers.filter(
+  const newThisMonthCount = filteredTeachers.filter(
     t => typeof (t as any).joiningDate === 'string' && (t as any).joiningDate.startsWith(new Date().toISOString().slice(0, 7)),
   ).length;
 
   const activePct = totalTeachers > 0 ? ((activeTeachersCount / totalTeachers) * 100).toFixed(1) : '0.0';
+  const onLeavePct = totalTeachers > 0 ? ((onLeaveTeachersCount / totalTeachers) * 100).toFixed(1) : '0.0';
 
   const pieData = [
-    { name: 'Active Faculty', value: activeTeachersCount, color: '#3b82f6' },
+    { name: 'Active', value: activeTeachersCount, color: '#10b981' },
     { name: 'On Leave', value: onLeaveTeachersCount, color: '#f59e0b' },
-    { name: 'Departments', value: departmentsCount, color: '#8b5cf6' },
-    { name: 'New Staff', value: newThisMonthCount, color: '#10b981' },
+    { name: 'Inactive', value: inactiveTeachersCount, color: '#f43f5e' },
   ];
+
+  const effectiveTab = !canViewStaff ? 'no-access' : activeTab;
 
   if (isDetailViewOpen && selectedTeacher) {
     return (
@@ -179,41 +183,43 @@ export function TeacherList() {
               Timetable
             </Button>
           )}
-          <Button
-            variant="outline"
-            onClick={async () => {
-              await exportReport({
-                format: 'xlsx',
-                title: 'Staff & Faculty Directory',
-                reportKey: 'staff_directory',
-                columns: [
-                  { header: 'Staff ID', key: 'id', width: 16 },
-                  { header: 'Employee Code', key: 'code', width: 16 },
-                  { header: 'Full Name', key: 'name', width: 22 },
-                  { header: 'Department', key: 'department', width: 16 },
-                  { header: 'Designation', key: 'designation', width: 16 },
-                  { header: 'Phone', key: 'phone', width: 15 },
-                  { header: 'Email', key: 'email', width: 24 },
-                  { header: 'Status', key: 'status', width: 12 },
-                ],
-                rows: teachers.map((t) => ({
-                  id: t.id,
-                  code: (t as any).employeeCode || t.id,
-                  name: t.name,
-                  department: t.department,
-                  designation: (t as any).designation || 'Faculty',
-                  phone: t.phone || '',
-                  email: t.email || '',
-                  status: t.status || 'Active',
-                })),
-              });
-              toast.success('Staff directory exported.');
-            }}
-            className="gap-2 h-10 px-4 rounded-xl text-xs font-semibold border-slate-200 hover:bg-slate-50 text-slate-700 transition-all"
-          >
-            <Download className="h-4 w-4 text-emerald-500" />
-            Export Data
-          </Button>
+          {canViewStaff && (
+            <Button
+              variant="outline"
+              onClick={async () => {
+                await exportReport({
+                  format: 'xlsx',
+                  title: 'Staff & Faculty Directory',
+                  reportKey: 'staff_directory',
+                  columns: [
+                    { header: 'Staff ID', key: 'id', width: 16 },
+                    { header: 'Employee Code', key: 'code', width: 16 },
+                    { header: 'Full Name', key: 'name', width: 22 },
+                    { header: 'Department', key: 'department', width: 16 },
+                    { header: 'Designation', key: 'designation', width: 16 },
+                    { header: 'Phone', key: 'phone', width: 15 },
+                    { header: 'Email', key: 'email', width: 24 },
+                    { header: 'Status', key: 'status', width: 12 },
+                  ],
+                  rows: filteredTeachers.map((t) => ({
+                    id: t.id,
+                    code: (t as any).employeeCode || t.id,
+                    name: t.name,
+                    department: t.department,
+                    designation: (t as any).designation || 'Faculty',
+                    phone: t.phone || '',
+                    email: t.email || '',
+                    status: t.status || 'Active',
+                  })),
+                });
+                toast.success('Staff directory exported.');
+              }}
+              className="gap-2 h-10 px-4 rounded-xl text-xs font-semibold border-slate-200 hover:bg-slate-50 text-slate-700 transition-all"
+            >
+              <Download className="h-4 w-4 text-emerald-500" />
+              Export Data
+            </Button>
+          )}
           {canCreateStaff && (
             <Button
               onClick={handleAddClick}
@@ -229,40 +235,44 @@ export function TeacherList() {
       {/* Focused Academic Staff Directory Navigation Tabs */}
       <div className="flex flex-wrap items-center justify-between border-b border-slate-200 gap-4">
         <div className="flex gap-8 overflow-x-auto scrollbar-hide">
-          <button
-            type="button"
-            onClick={() => setActiveTab('dashboard')}
-            className={`pb-3 text-xs font-bold transition-all relative flex items-center gap-2 whitespace-nowrap ${
-              activeTab === 'dashboard'
-                ? 'text-indigo-600 border-b-2 border-indigo-600'
-                : 'text-slate-500 hover:text-slate-800'
-            }`}
-          >
-            Overview
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('employee-list')}
-            className={`pb-3 text-xs font-bold transition-all relative flex items-center gap-2 whitespace-nowrap ${
-              activeTab === 'employee-list'
-                ? 'text-indigo-600 border-b-2 border-indigo-600'
-                : 'text-slate-500 hover:text-slate-800'
-            }`}
-          >
-            Staff Directory
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('assignments')}
-            className={`pb-3 text-xs font-bold transition-all relative flex items-center gap-2 whitespace-nowrap ${
-              activeTab === 'assignments'
-                ? 'text-indigo-600 border-b-2 border-indigo-600'
-                : 'text-slate-500 hover:text-slate-800'
-            }`}
-          >
-            <BookOpen className="h-3.5 w-3.5" />
-            Academic Assignments
-          </button>
+          {canViewStaff && (
+            <>
+              <button
+                type="button"
+                onClick={() => setActiveTab('dashboard')}
+                className={`pb-3 text-xs font-bold transition-all relative flex items-center gap-2 whitespace-nowrap ${
+                  activeTab === 'dashboard'
+                    ? 'text-indigo-600 border-b-2 border-indigo-600'
+                    : 'text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                Overview
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('employee-list')}
+                className={`pb-3 text-xs font-bold transition-all relative flex items-center gap-2 whitespace-nowrap ${
+                  activeTab === 'employee-list'
+                    ? 'text-indigo-600 border-b-2 border-indigo-600'
+                    : 'text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                Staff Directory
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('assignments')}
+                className={`pb-3 text-xs font-bold transition-all relative flex items-center gap-2 whitespace-nowrap ${
+                  activeTab === 'assignments'
+                    ? 'text-indigo-600 border-b-2 border-indigo-600'
+                    : 'text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                <BookOpen className="h-3.5 w-3.5" />
+                Academic Assignments
+              </button>
+            </>
+          )}
         </div>
 
         {canViewHrPayroll && (
@@ -302,7 +312,17 @@ export function TeacherList() {
         </div>
       ) : (
         <ErrorBoundary title="Error loading tab contents">
-          {activeTab === 'dashboard' && (
+          {effectiveTab === 'no-access' && (
+            <Card className="border border-slate-200 p-8 text-center rounded-2xl bg-white">
+              <p className="text-sm font-semibold text-slate-800">Staff Directory Requires View Permission</p>
+              <p className="text-xs text-slate-500 mt-1">
+                Your role lacks <code className="font-mono">staff.view</code> permission.
+                {canCreateStaff ? ' You can still onboard new staff using the Add Teacher button above.' : ''}
+              </p>
+            </Card>
+          )}
+
+          {effectiveTab === 'dashboard' && (
             <div className="space-y-6">
               {/* Hero Banner matching Student Management UI */}
               <div className="relative overflow-hidden rounded-2xl p-6 text-white shadow-lg bg-gradient-to-r from-indigo-600 via-purple-600 to-cyan-500 transition-all">
@@ -425,7 +445,7 @@ export function TeacherList() {
                   </div>
                   <div className="mt-4 text-3xl font-bold">{onLeaveTeachersCount}</div>
                   <div className="mt-3 h-1.5 w-full bg-white/20 rounded-full overflow-hidden">
-                    <div className="h-full bg-sky-200 rounded-full" style={{ width: `30%` }} />
+                    <div className="h-full bg-sky-200 rounded-full" style={{ width: `${onLeavePct}%` }} />
                   </div>
                   <div className="mt-2 text-[11px] text-sky-100 flex justify-between">
                     <span>This Session</span>
@@ -464,7 +484,7 @@ export function TeacherList() {
                       </span>
                     </CardTitle>
                     <CardDescription className="text-xs text-slate-500">
-                      Proportional breakdown of faculty across active, leave, and department roles
+                      Mutually exclusive breakdown of staff across Active, On Leave, and Inactive lifecycle statuses
                     </CardDescription>
                   </CardHeader>
                   <CardContent className="pt-2">
@@ -548,13 +568,15 @@ export function TeacherList() {
             </div>
           )}
 
-          {activeTab === 'employee-list' && (
+          {effectiveTab === 'employee-list' && (
             <>
               <TeacherFilters
                 searchTerm={searchTerm}
                 onSearchChange={setSearchTerm}
                 selectedDepartment={selectedDepartment}
                 onDepartmentChange={setSelectedDepartment}
+                selectedStatus={selectedStatus}
+                onStatusChange={setSelectedStatus}
                 departments={filterDepartments}
               />
 
@@ -572,7 +594,7 @@ export function TeacherList() {
             </>
           )}
 
-          {activeTab === 'assignments' && (
+          {effectiveTab === 'assignments' && (
             <Card className="border-0 shadow-xl glass-card rounded-2xl overflow-hidden">
               <CardHeader className="pb-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
@@ -602,6 +624,8 @@ export function TeacherList() {
                     onSearchChange={setSearchTerm}
                     selectedDepartment={selectedDepartment}
                     onDepartmentChange={setSelectedDepartment}
+                    selectedStatus={selectedStatus}
+                    onStatusChange={setSelectedStatus}
                     departments={filterDepartments}
                   />
                 </div>

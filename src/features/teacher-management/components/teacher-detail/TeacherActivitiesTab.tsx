@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -6,6 +7,9 @@ import { Textarea } from "@/components/ui/textarea";
 import { CalendarDays, Save, Loader2, Sparkles } from "lucide-react";
 import { Teacher } from '../../constants';
 import teacherService from '@/api/services/teacherService';
+import { queryKeys } from '@/api/queryKeys';
+import { useEmployeeStore } from '@/store';
+import { usePermission } from '@/shared/hooks/usePermission';
 import { toast } from '@/components/ui/Toast';
 
 interface TeacherActivitiesTabProps {
@@ -14,6 +18,11 @@ interface TeacherActivitiesTabProps {
 }
 
 export function TeacherActivitiesTab({ teacher, onUpdated }: TeacherActivitiesTabProps) {
+  const queryClient = useQueryClient();
+  const { can, canAny } = usePermission();
+  const canUpdateStaff = can('staff.update');
+  const canViewLeaves = canAny(['leave.view', 'leave.approve', 'staff.view']);
+
   const [leaves, setLeaves] = useState<any[]>([]);
   const [loadedTeacherId, setLoadedTeacherId] = useState<string>('');
   const [customNotes, setCustomNotes] = useState<{ teacherId: string; notes: string } | null>(null);
@@ -22,10 +31,12 @@ export function TeacherActivitiesTab({ teacher, onUpdated }: TeacherActivitiesTa
   const teacherNotesProp = String((teacher as any)?.notes || '');
   const notes = customNotes && customNotes.teacherId === (teacher?.id || '') ? customNotes.notes : teacherNotesProp;
   const setNotes = (val: string) => setCustomNotes({ teacherId: teacher?.id || '', notes: val });
-  const loading = Boolean(teacher?.id && loadedTeacherId !== teacher.id);
+  const loading = Boolean(canViewLeaves && teacher?.id && loadedTeacherId !== teacher.id);
 
   useEffect(() => {
-    if (!teacher?.id) return;
+    if (!teacher?.id || !canViewLeaves) {
+      return;
+    }
     let cancelled = false;
     teacherService
       .getLeaves({ staffId: teacher.id })
@@ -41,12 +52,23 @@ export function TeacherActivitiesTab({ teacher, onUpdated }: TeacherActivitiesTa
     return () => {
       cancelled = true;
     };
-  }, [teacher?.id]);
+  }, [teacher?.id, canViewLeaves]);
 
   const handleSaveNotes = async () => {
+    if (!canUpdateStaff) return;
     try {
       setSavingNotes(true);
       const updated = await teacherService.updateTeacher(teacher.id, { notes });
+      useEmployeeStore.getState().upsertEntity(updated);
+      queryClient.setQueryData(queryKeys.teachers.detail(teacher.id), (prev: any) =>
+        prev && typeof prev === 'object' && 'staff' in prev && prev.staff
+          ? { ...prev, staff: { ...prev.staff, ...updated } }
+          : updated,
+      );
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.teachers.lists() }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.teachers.detail(teacher.id) }),
+      ]);
       onUpdated?.(updated as any);
       toast.success('HR notes saved');
     } catch (e: any) {
@@ -67,7 +89,11 @@ export function TeacherActivitiesTab({ teacher, onUpdated }: TeacherActivitiesTa
           <CardDescription>Recent leave requests and employment milestones</CardDescription>
         </CardHeader>
         <CardContent>
-          {loading ? (
+          {!canViewLeaves ? (
+            <div className="py-10 text-center text-xs text-slate-500">
+              Viewing staff leave history requires leave or staff view permission.
+            </div>
+          ) : loading ? (
             <div className="py-10 flex items-center justify-center text-xs text-slate-500 gap-2">
               <Loader2 className="h-4 w-4 animate-spin" /> Loading staff activity...
             </div>
@@ -120,13 +146,16 @@ export function TeacherActivitiesTab({ teacher, onUpdated }: TeacherActivitiesTa
             placeholder="Record appraisal notes, contract renewal dates, or probation remarks..."
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
+            disabled={!canUpdateStaff || savingNotes}
           />
-          <div className="flex justify-end">
-            <Button onClick={handleSaveNotes} disabled={savingNotes} className="gap-1.5">
-              {savingNotes ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-              Save Remarks
-            </Button>
-          </div>
+          {canUpdateStaff && (
+            <div className="flex justify-end">
+              <Button onClick={handleSaveNotes} disabled={savingNotes} className="gap-1.5">
+                {savingNotes ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+                Save Remarks
+              </Button>
+            </div>
+          )}
         </CardContent>
       </Card>
     </div>

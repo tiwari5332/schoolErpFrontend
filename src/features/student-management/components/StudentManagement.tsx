@@ -40,8 +40,17 @@ import { useNavigate } from 'react-router-dom';
 import studentService from '@/api/services/studentService';
 import { DataStateWrapper, TableSkeleton } from '@/components/Loaders';
 import { toast } from '@/components/ui/Toast';
+import { ROUTES } from '@/shared/constants/routes';
+import { usePermission } from '@/shared/hooks/usePermission';
 
 export function StudentManagement() {
+  const { can, canAny } = usePermission();
+  const canCreateStudent = can('students.create');
+  const canUpdateStudent = can('students.update');
+  const canDeleteStudent = can('students.delete');
+  const canPromoteStudent = can('students.promote');
+  const canBulkImport = can('students.import');
+  const canExportStudents = canAny(['students.view', 'reports.view']);
   const {
     students,
     isLoading,
@@ -165,8 +174,14 @@ export function StudentManagement() {
   const dashboardStats = useMemo(() => {
     const scope = dashboardFilteredStudents;
     const total = scope.length;
-    const active = scope.filter(s => String(s.status || '').toLowerCase() === 'active').length;
-    const inactive = total - active;
+    const transferredOrAlumni = scope.filter((s) =>
+      ['transferred', 'alumni'].includes(String(s.status || '').toLowerCase()),
+    ).length;
+    const inactiveOrSuspended = scope.filter((s) =>
+      ['inactive', 'suspended'].includes(String(s.status || '').toLowerCase()),
+    ).length;
+    const active = Math.max(0, total - transferredOrAlumni - inactiveOrSuspended);
+    const inactive = transferredOrAlumni + inactiveOrSuspended;
     const currentMonth = new Date().toISOString().slice(0, 7);
     const newAdmissions = scope.filter(
       s => typeof s.admissionDate === 'string' && s.admissionDate.startsWith(currentMonth),
@@ -184,6 +199,8 @@ export function StudentManagement() {
       total,
       active,
       inactive,
+      inactiveOrSuspended,
+      transferredOrAlumni,
       newAdmissions,
       eligibleForPromotion,
       verifiedGuardians,
@@ -194,12 +211,11 @@ export function StudentManagement() {
     };
   }, [dashboardFilteredStudents]);
 
-  // Donut chart data for Student Status Distribution
+  // Mutually exclusive Donut chart buckets so slices sum strictly to 100% of total roster
   const pieData = [
-    { name: 'Active Students', value: dashboardStats.active, color: '#3b82f6' },
-    { name: 'New Admissions', value: dashboardStats.newAdmissions, color: '#10b981' },
-    { name: 'Eligible for Promotion', value: dashboardStats.eligibleForPromotion, color: '#8b5cf6' },
-    { name: 'Inactive / Suspended / TC', value: dashboardStats.inactive, color: '#f59e0b' },
+    { name: 'Active', value: dashboardStats.active, color: '#3b82f6' },
+    { name: 'Inactive / Suspended', value: dashboardStats.inactiveOrSuspended, color: '#f59e0b' },
+    { name: 'Transferred / Alumni', value: dashboardStats.transferredOrAlumni, color: '#8b5cf6' },
   ];
 
   // Comprehensive student filtering for Students tab
@@ -399,51 +415,55 @@ export function StudentManagement() {
 
         {/* Top Right Actions (+ Add Student & Bulk Upload) */}
         <div className="flex items-center gap-2">
-          <Button
-            onClick={handleAddClick}
-            className="gap-2 gradient-indigo text-white shadow-colored-indigo hover:scale-[1.02] transition-all duration-200 h-10 px-4 rounded-xl text-xs font-semibold"
-          >
-            <Plus className="h-4 w-4" />
-            Add Student
-          </Button>
+          {canCreateStudent && (
+            <Button
+              onClick={handleAddClick}
+              className="gap-2 gradient-indigo text-white shadow-colored-indigo hover:scale-[1.02] transition-all duration-200 h-10 px-4 rounded-xl text-xs font-semibold"
+            >
+              <Plus className="h-4 w-4" />
+              Add Student
+            </Button>
+          )}
 
           {/* Bulk Operations Dropdown */}
-          <div className="relative" ref={bulkRef}>
-            <Button
-              variant="outline"
-              onClick={() => setIsBulkOpen(!isBulkOpen)}
-              className="h-10 w-10 p-0 rounded-xl border-slate-200 hover:bg-slate-50 hover:border-indigo-300 text-slate-700 transition-all"
-              title="Bulk Operations"
-            >
-              <Upload className="h-4 w-4 text-slate-600" />
-            </Button>
+          {canBulkImport && (
+            <div className="relative" ref={bulkRef}>
+              <Button
+                variant="outline"
+                onClick={() => setIsBulkOpen(!isBulkOpen)}
+                className="h-10 w-10 p-0 rounded-xl border-slate-200 hover:bg-slate-50 hover:border-indigo-300 text-slate-700 transition-all"
+                title="Bulk Operations"
+              >
+                <Upload className="h-4 w-4 text-slate-600" />
+              </Button>
 
-            {isBulkOpen && (
-              <div className="absolute right-0 mt-2 w-48 p-1.5 rounded-2xl bg-white shadow-xl border border-slate-100 space-y-1 z-50 animate-in fade-in zoom-in-95">
-                <button
-                  onClick={() => { setIsBulkOpen(false); navigate('/bulk'); }}
-                  className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-indigo-50 hover:text-indigo-600 rounded-xl transition-colors"
-                >
-                  <Upload className="h-3.5 w-3.5 text-indigo-500" />
-                  Bulk Upload
-                </button>
-                <button
-                  onClick={() => { setIsBulkOpen(false); navigate('/bulk'); }}
-                  className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-cyan-50 hover:text-cyan-600 rounded-xl transition-colors"
-                >
-                  <FileSpreadsheet className="h-3.5 w-3.5 text-cyan-500" />
-                  Bulk Update
-                </button>
-                <button
-                  onClick={() => { setIsBulkOpen(false); navigate('/bulk'); }}
-                  className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-purple-50 hover:text-purple-600 rounded-xl transition-colors"
-                >
-                  <Image className="h-3.5 w-3.5 text-purple-500" />
-                  Bulk Photo Upload
-                </button>
-              </div>
-            )}
-          </div>
+              {isBulkOpen && (
+                <div className="absolute right-0 mt-2 w-48 p-1.5 rounded-2xl bg-white shadow-xl border border-slate-100 space-y-1 z-50 animate-in fade-in zoom-in-95">
+                  <button
+                    onClick={() => { setIsBulkOpen(false); navigate(`${ROUTES.BULK_UPLOAD}?entity=students`); }}
+                    className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-indigo-50 hover:text-indigo-600 rounded-xl transition-colors"
+                  >
+                    <Upload className="h-3.5 w-3.5 text-indigo-500" />
+                    Bulk Upload
+                  </button>
+                  <button
+                    onClick={() => { setIsBulkOpen(false); navigate(`${ROUTES.BULK_UPLOAD}?entity=students&mode=update`); }}
+                    className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-cyan-50 hover:text-cyan-600 rounded-xl transition-colors"
+                  >
+                    <FileSpreadsheet className="h-3.5 w-3.5 text-cyan-500" />
+                    Bulk Update
+                  </button>
+                  <button
+                    onClick={() => { setIsBulkOpen(false); navigate(`${ROUTES.BULK_UPLOAD}?entity=students&mode=photos`); }}
+                    className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-purple-50 hover:text-purple-600 rounded-xl transition-colors"
+                  >
+                    <Image className="h-3.5 w-3.5 text-purple-500" />
+                    Bulk Photo Upload
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       </div>
 
@@ -476,15 +496,17 @@ export function StudentManagement() {
         >
           View Report
         </button>
-        <button
-          onClick={() => setActiveTab('promotions')}
-          className={`pb-3 text-xs font-bold transition-all relative ${activeTab === 'promotions'
-              ? 'text-indigo-600 border-b-2 border-indigo-600'
-              : 'text-slate-500 hover:text-slate-800'
-            }`}
-        >
-          Promotions
-        </button>
+        {canPromoteStudent && (
+          <button
+            onClick={() => setActiveTab('promotions')}
+            className={`pb-3 text-xs font-bold transition-all relative ${activeTab === 'promotions'
+                ? 'text-indigo-600 border-b-2 border-indigo-600'
+                : 'text-slate-500 hover:text-slate-800'
+              }`}
+          >
+            Promotions
+          </button>
+        )}
       </div>
 
       {/* ════════════════════════════════════════════════════════ */}
@@ -686,19 +708,15 @@ export function StudentManagement() {
                 <div className="flex flex-wrap justify-center gap-6 mt-4 text-xs font-medium text-slate-600">
                   <div className="flex items-center gap-2">
                     <span className="h-3 w-3 rounded-full bg-blue-600 inline-block" />
-                    <span>Active Students</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <span className="h-3 w-3 rounded-full bg-emerald-500 inline-block" />
-                    <span>New Admissions</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <span className="h-3 w-3 rounded-full bg-purple-600 inline-block" />
-                    <span>Eligible for Promotion</span>
+                    <span>Active ({dashboardStats.active})</span>
                   </div>
                   <div className="flex items-center gap-2">
                     <span className="h-3 w-3 rounded-full bg-amber-500 inline-block" />
-                    <span>Inactive / Pending</span>
+                    <span>Inactive / Suspended ({dashboardStats.inactiveOrSuspended})</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="h-3 w-3 rounded-full bg-purple-600 inline-block" />
+                    <span>Transferred / Alumni ({dashboardStats.transferredOrAlumni})</span>
                   </div>
                 </div>
               </CardContent>
@@ -810,9 +828,9 @@ export function StudentManagement() {
               onEditStudent={handleEditClick}
               onDeleteStudent={handleDeleteClick}
               onBatchIdCards={handleBatchIdCards}
-              onBulkStatusChange={handleBulkStatusChange}
-              onExportSelected={handleExportSelected}
-              onOpenAutoRoll={() => setIsAutoRollOpen(true)}
+              onBulkStatusChange={canUpdateStudent ? handleBulkStatusChange : undefined}
+              onExportSelected={canExportStudents ? handleExportSelected : undefined}
+              onOpenAutoRoll={canUpdateStudent ? () => setIsAutoRollOpen(true) : undefined}
             />
           </DataStateWrapper>
         </div>
@@ -989,7 +1007,7 @@ export function StudentManagement() {
           {/* Action Button */}
           <div className="pt-4">
             <Button
-              disabled={promoteMutation.isPending}
+              disabled={promoteMutation.isPending || !canPromoteStudent}
               onClick={handlePromoteStudents}
               className="gradient-indigo text-white font-semibold rounded-xl h-10 px-6 text-xs transition-all shadow-colored-indigo hover:scale-[1.02]"
             >
@@ -1092,7 +1110,7 @@ export function StudentManagement() {
             <Button variant="outline" onClick={() => setIsDeleteDialogOpen(false)} className="rounded-xl h-9 text-xs">
               Cancel
             </Button>
-            <Button variant="destructive" onClick={handleDeleteConfirm} className="rounded-xl h-9 text-xs">
+            <Button variant="destructive" disabled={!canDeleteStudent} onClick={handleDeleteConfirm} className="rounded-xl h-9 text-xs">
               Delete Student
             </Button>
           </DialogFooter>

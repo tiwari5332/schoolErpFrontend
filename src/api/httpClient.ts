@@ -64,7 +64,7 @@ httpClient.interceptors.request.use(
   (config) => {
     try {
       const token = getStoredAuthToken();
-      if (token) {
+      if (token && !config.headers.get('Authorization')) {
         config.headers.set('Authorization', token.startsWith('Bearer ') ? token : `Bearer ${token}`);
       }
 
@@ -154,7 +154,26 @@ httpClient.interceptors.response.use(
       const reqUrl = String(origConfig?.url || '');
 
       // Extract error message per backend API contract (response?.error?.message)
-      if (data && typeof data === 'object') {
+      if (data && typeof Blob !== 'undefined' && data instanceof Blob) {
+        if (data.type?.includes('json') || data.size <= 16384) {
+          try {
+            const rawText = await data.text();
+            const parsed = JSON.parse(rawText);
+            if (parsed && typeof parsed === 'object') {
+              (error.response as any).data = parsed;
+              if (parsed.error && typeof parsed.error === 'object' && parsed.error.message) {
+                errorMessage = String(parsed.error.message);
+              } else if (typeof parsed.error === 'string') {
+                errorMessage = parsed.error;
+              } else if (typeof parsed.message === 'string') {
+                errorMessage = parsed.message;
+              }
+            }
+          } catch {
+            // Leave generic error message if Blob is binary/non-JSON
+          }
+        }
+      } else if (data && typeof data === 'object') {
         if (data.error && typeof data.error === 'object' && data.error.message) {
           errorMessage = String(data.error.message);
         } else if (typeof data.error === 'string') {
@@ -167,7 +186,8 @@ httpClient.interceptors.response.use(
       // Check if current page is an auth route (login/signup)
       const isAuthRoute =
         typeof window !== 'undefined' &&
-        (window.location.pathname.includes('/login') ||
+        (window.location.pathname === '/' ||
+          window.location.pathname.includes('/login') ||
           window.location.pathname.includes('/signup') ||
           window.location.pathname.includes('/forgot-password') ||
           window.location.pathname.includes('/reset-password'));
@@ -175,6 +195,7 @@ httpClient.interceptors.response.use(
       const isAuthEndpoint =
         reqUrl.includes('/auth/login') ||
         reqUrl.includes('/auth/refresh') ||
+        reqUrl.includes('/auth/logout') ||
         reqUrl.includes('/auth/2fa/challenge') ||
         reqUrl.includes('/public/');
 

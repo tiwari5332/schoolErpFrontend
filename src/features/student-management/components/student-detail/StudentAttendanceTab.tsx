@@ -3,24 +3,48 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../..
 import { Badge } from "../../../../components/ui/badge";
 import studentService from '@/api/services/studentService';
 
-interface StudentAttendanceTabProps {
-  studentId?: string;
+interface StudentAttendanceSummary {
+  present: number;
+  absent: number;
+  late: number;
+  percent: number;
 }
 
-export function StudentAttendanceTab({ studentId }: StudentAttendanceTabProps) {
-  const [summary, setSummary] = useState<{ present: number; absent: number; late: number; percent: number } | null>(null);
+interface StudentAttendanceTabProps {
+  studentId?: string;
+  initialSummary?: StudentAttendanceSummary | null;
+}
+
+export function StudentAttendanceTab({ studentId, initialSummary }: StudentAttendanceTabProps) {
+  const [fetched, setFetched] = useState<{ studentId: string; data: StudentAttendanceSummary | null }>({
+    studentId: '',
+    data: null,
+  });
 
   useEffect(() => {
-    if (!studentId) return;
+    if (!studentId || initialSummary !== undefined) return;
+    let cancelled = false;
     studentService
       .getStudentById(studentId)
       .then((res) => {
-        if (res?.attendanceSummary) {
-          setSummary(res.attendanceSummary);
+        if (!cancelled) {
+          setFetched({ studentId, data: res?.attendanceSummary ?? null });
         }
       })
-      .catch(() => setSummary(null));
-  }, [studentId]);
+      .catch(() => {
+        if (!cancelled) setFetched({ studentId, data: null });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [studentId, initialSummary]);
+
+  const summary =
+    initialSummary !== undefined
+      ? initialSummary
+      : fetched.studentId === studentId
+      ? fetched.data
+      : null;
 
   const total = summary ? summary.present + summary.absent + summary.late : 0;
 

@@ -97,7 +97,6 @@ const QUICK_NAV_ITEMS: QuickNavItem[] = [
   { title: "Communication Hub & Circulars", category: "Navigation", path: ROUTES.COMMUNICATION, icon: Bell, permissions: ROUTE_PERMISSIONS.COMMUNICATION },
   { title: "Reports & Compliance Center", category: "Navigation", path: ROUTES.REPORTS, icon: FileSpreadsheet, permissions: ROUTE_PERMISSIONS.REPORTS },
   { title: "Bulk Upload Engine", category: "Tools", path: ROUTES.BULK_UPLOAD, icon: UploadCloud, permissions: ROUTE_PERMISSIONS.BULK_UPLOAD },
-  { title: "Parent Portal (Live View)", category: "Portals", path: ROUTES.PARENT_PORTAL, icon: ExternalLink, portalRoles: ["PARENT"] },
   { title: "Student Portal (Live View)", category: "Portals", path: ROUTES.STUDENT_PORTAL, icon: ExternalLink, portalRoles: ["STUDENT"] },
   { title: "Administrators & RBAC Matrix", category: "Security", path: ROUTES.ADMINS, icon: Settings, permissions: ROUTE_PERMISSIONS.ADMINS },
 ];

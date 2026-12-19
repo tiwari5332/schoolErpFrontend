@@ -16,8 +16,12 @@ export function TeacherPerformanceTab({ teacher, attendanceSummary, leaveBalance
   const present = attendanceSummary?.present ?? 0;
   const absent = attendanceSummary?.absent ?? 0;
   const leave = attendanceSummary?.leave ?? 0;
-  const percent = attendanceSummary?.percent ?? 100;
   const totalMarked = present + absent + leave;
+  const percent =
+    totalMarked > 0
+      ? (attendanceSummary?.percent ?? Math.round((present / totalMarked) * 100))
+      : 0;
+  const percentLabel = totalMarked > 0 ? `${percent}%` : '—';
 
   const tAny = teacher as any;
 
@@ -35,7 +39,7 @@ export function TeacherPerformanceTab({ teacher, attendanceSummary, leaveBalance
           <div className="p-4 rounded-xl bg-indigo-50/60 border border-indigo-100 space-y-2">
             <div className="flex items-center justify-between text-sm">
               <span className="font-semibold text-indigo-950">Overall Attendance Rate</span>
-              <span className="font-bold text-indigo-700">{percent}%</span>
+              <span className="font-bold text-indigo-700">{percentLabel}</span>
             </div>
             <Progress value={percent} className="h-2" />
             <div className="grid grid-cols-3 gap-2 pt-2 text-center text-xs">

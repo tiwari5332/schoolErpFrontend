@@ -10,9 +10,12 @@ interface TeacherStatsProps {
 
 export function TeacherStats({ teachers, departmentsCount }: TeacherStatsProps) {
   const onLeaveCount = teachers.filter(t => t.status === 'On Leave').length;
-  // Simplistic average experience calculation
   const totalExp = teachers.reduce((acc, t) => {
-    const years = parseInt(t.experience) || 0;
+    const rawYears = (t as any)?.experienceYears;
+    const years =
+      typeof rawYears === 'number' && Number.isFinite(rawYears)
+        ? rawYears
+        : parseFloat(String(t.experience || '')) || 0;
     return acc + years;
   }, 0);
   const avgExp = teachers.length ? (totalExp / teachers.length).toFixed(1) : '0';

@@ -14,7 +14,7 @@ import feeService, {
 } from '@/api/services/feeService';
 import { FeePaymentForm } from '@/features/fee-management/Components/FeePaymentForm';
 import { FeeRecord } from '@/features/fee-management/Constants';
-import { useAppStore } from '@/store';
+import { usePermission } from '@/shared/hooks/usePermission';
 import { toast } from '@/components/ui/Toast';
 
 interface StudentFeeStructureTabProps {
@@ -32,9 +32,9 @@ export function StudentFeeStructureTab({
   feeSummary,
   onRefresh,
 }: StudentFeeStructureTabProps) {
-  const user = useAppStore((s) => s.user);
-  const currentRole = String(user?.roleKey || user?.role || 'ADMIN').toUpperCase();
-  const isAdminUser = ['PLATFORM_OWNER', 'SUPER_ADMIN', 'ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL'].includes(currentRole);
+  const { can } = usePermission();
+  const isAdminUser = can('fees.manage');
+  const canCollectFees = can('fees.collect');
 
   const [isLoading, setIsLoading] = useState(true);
   const [isSavingPlan, setIsSavingPlan] = useState(false);
@@ -202,6 +202,7 @@ export function StudentFeeStructureTab({
     balance: Number(feeSummary?.totalDue || 0),
     status: Number(feeSummary?.totalDue || 0) <= 0 ? 'Paid' : 'Pending',
     dueDate: new Date().toISOString().split('T')[0],
+    avatar: student.avatar || student.photoUrl || '',
     breakdown: { tuition: Number(feeSummary?.totalDue || 0), transport: 0, library: 0, exam: 0, lateFee: 0, discount: 0 },
     transactions: [],
   };
@@ -460,38 +461,38 @@ export function StudentFeeStructureTab({
                 </div>
               </div>
 
-              {/* Action Bar: Save Plan (Admin Only) & Generate Invoices */}
-              <div className="flex flex-wrap items-end justify-between gap-4 pt-2 border-t border-slate-100">
-                <div className="flex flex-wrap items-end gap-2.5">
-                  <div className="space-y-1">
-                    <Label className="text-[11px] font-semibold text-slate-600">Billing Period</Label>
-                    <Input value={billPeriod} onChange={(e) => setBillPeriod(e.target.value)} className="h-9 w-28 text-xs rounded-xl" />
+              {/* Action Bar: Save Plan (fees.manage) & Generate Invoices */}
+              {isAdminUser && (
+                <div className="flex flex-wrap items-end justify-between gap-4 pt-2 border-t border-slate-100">
+                  <div className="flex flex-wrap items-end gap-2.5">
+                    <div className="space-y-1">
+                      <Label className="text-[11px] font-semibold text-slate-600">Billing Period</Label>
+                      <Input value={billPeriod} onChange={(e) => setBillPeriod(e.target.value)} className="h-9 w-28 text-xs rounded-xl" />
+                    </div>
+                    <div className="space-y-1">
+                      <Label className="text-[11px] font-semibold text-slate-600 flex items-center gap-1" title={`Controlled by School Settings (${schoolFeeDueSchedule})`}>
+                        Due Date <Lock className="h-3 w-3 text-slate-400" />
+                      </Label>
+                      <Input
+                        type="date"
+                        value={billDueDate}
+                        disabled
+                        readOnly
+                        title={`Picked from School Settings (${schoolFeeDueSchedule})`}
+                        className="h-9 w-36 text-xs rounded-xl bg-slate-100 text-slate-600 cursor-not-allowed"
+                      />
+                    </div>
+                    <Button
+                      type="button"
+                      disabled={isGenerating || heads.length === 0}
+                      onClick={handleGenerateInvoices}
+                      className="h-9 text-xs bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl gap-1.5"
+                    >
+                      {isGenerating ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
+                      Generate Fees from Structure
+                    </Button>
                   </div>
-                  <div className="space-y-1">
-                    <Label className="text-[11px] font-semibold text-slate-600 flex items-center gap-1" title={`Controlled by School Settings (${schoolFeeDueSchedule})`}>
-                      Due Date <Lock className="h-3 w-3 text-slate-400" />
-                    </Label>
-                    <Input
-                      type="date"
-                      value={billDueDate}
-                      disabled
-                      readOnly
-                      title={`Picked from School Settings (${schoolFeeDueSchedule})`}
-                      className="h-9 w-36 text-xs rounded-xl bg-slate-100 text-slate-600 cursor-not-allowed"
-                    />
-                  </div>
-                  <Button
-                    type="button"
-                    disabled={isGenerating || heads.length === 0}
-                    onClick={handleGenerateInvoices}
-                    className="h-9 text-xs bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl gap-1.5"
-                  >
-                    {isGenerating ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
-                    Generate Fees from Structure
-                  </Button>
-                </div>
 
-                {isAdminUser && (
                   <Button
                     type="button"
                     disabled={isSavingPlan}
@@ -501,8 +502,8 @@ export function StudentFeeStructureTab({
                     {isSavingPlan ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
                     Save Student Fee Plan
                   </Button>
-                )}
-              </div>
+                </div>
+              )}
             </>
           )}
         </CardContent>
@@ -518,7 +519,7 @@ export function StudentFeeStructureTab({
                 Paid: ₹{Number(feeSummary?.totalPaid || 0).toLocaleString()} • Balance Due: ₹{Number(feeSummary?.totalDue || 0).toLocaleString()}
               </CardDescription>
             </div>
-            {Number(feeSummary?.totalDue || 0) > 0 && (
+            {canCollectFees && Number(feeSummary?.totalDue || 0) > 0 && (
               <Button size="sm" onClick={() => setIsPayOpen(true)} className="h-8 text-xs gradient-emerald text-white rounded-xl gap-1.5">
                 <IndianRupee className="h-3.5 w-3.5" /> Collect / Discount
               </Button>

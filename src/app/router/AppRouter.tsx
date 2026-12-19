@@ -1,5 +1,5 @@
 import { lazy, Suspense } from 'react';
-import { createBrowserRouter } from 'react-router-dom';
+import { createBrowserRouter, Navigate } from 'react-router-dom';
 import { ROUTES } from './routes';
 import { RequirePermission } from './RequirePermission';
 import { ROUTE_PERMISSIONS } from '@/shared/utils/permissions';
@@ -27,9 +27,6 @@ const ReportsPage = lazy(() => import('@/pages/ReportsPage.tsx'));
 const BulkUploadPage = lazy(() => import('@/pages/BulkUploadPage.tsx'));
 const ExamsPage = lazy(() => import('@/pages/ExamsPage.tsx'));
 
-const ParentPortal = lazy(() =>
-  import('@/components/ParentPortal').then((m) => ({ default: m.ParentPortal }))
-);
 const StudentPortal = lazy(() =>
   import('@/components/StudentPortal').then((m) => ({ default: m.StudentPortal }))
 );
@@ -77,11 +74,7 @@ export const AppRouter = createBrowserRouter([
   },
   {
     path: '/portal',
-    element: (
-      <Suspense fallback={<AuthPageSkelton />}>
-        <ParentPortal />
-      </Suspense>
-    ),
+    element: <Navigate to={ROUTES.LOGIN} replace />,
   },
   {
     path: '/portal/student',

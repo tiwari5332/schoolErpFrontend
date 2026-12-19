@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ErrorBoundary } from '@/components/ui/ErrorBoundary';
 import { Button } from '@/components/ui/button';
@@ -162,11 +162,21 @@ export function HrPayrollFeature() {
   const [pendingLeaveCount, setPendingLeaveCount] = useState<number | null>(null);
   const [nextRunLabel, setNextRunLabel] = useState<string | null>(null);
 
+  const refreshPendingLeaveCount = useCallback(async () => {
+    if (!canFetchLeavesSummary) return;
+    try {
+      const list = await teacherService.getLeaves({ status: 'PENDING', pageSize: 100 });
+      setPendingLeaveCount(Array.isArray(list) ? list.length : 0);
+    } catch {
+      setPendingLeaveCount(null);
+    }
+  }, [canFetchLeavesSummary]);
+
   useEffect(() => {
     let cancelled = false;
     if (canFetchLeavesSummary) {
       teacherService
-        .getLeaves({ status: 'PENDING', pageSize: 50 })
+        .getLeaves({ status: 'PENDING', pageSize: 100 })
         .then((list) => {
           if (!cancelled) setPendingLeaveCount(Array.isArray(list) ? list.length : 0);
         })
@@ -432,7 +442,9 @@ export function HrPayrollFeature() {
 
             {activeTab === 'attendance' && <TeacherAttendanceTable teachers={teachers} />}
 
-            {activeTab === 'leaves' && <StaffLeaveManagement teachers={teachers} />}
+            {activeTab === 'leaves' && (
+              <StaffLeaveManagement teachers={teachers} onLeavesChanged={refreshPendingLeaveCount} />
+            )}
 
             {activeTab === 'salary' && <SalaryStructureTable teachers={teachers} />}
 

@@ -6,7 +6,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "../../../components/ui/avat
 import { Card, CardContent } from "../../../components/ui/card";
 import { Checkbox } from "../../../components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../../components/ui/select";
-import { Eye, Edit, Trash2, ArrowUpDown, Inbox, ShieldCheck, Download, X } from "lucide-react";
+import { Eye, Edit, Trash2, ArrowUpDown, Inbox, ShieldCheck, Download, X, ListOrdered } from "lucide-react";
 import {
   Pagination,
   PaginationContent,
@@ -17,6 +17,7 @@ import {
 } from "../../../components/ui/pagination";
 import { Student } from '../constant';
 import { STUDENT_FIELD_KEYS, getStudentValue } from '../constant/studentKeys';
+import { usePermission } from '@/shared/hooks/usePermission';
 
 interface StudentTableProps {
   students: Student[];
@@ -37,7 +38,11 @@ export function StudentTable({
   onBatchIdCards,
   onBulkStatusChange,
   onExportSelected,
+  onOpenAutoRoll,
 }: StudentTableProps) {
+  const { can } = usePermission();
+  const canUpdateStudent = can('students.update');
+  const canDeleteStudent = can('students.delete');
   const safeStudents = useMemo(() => (Array.isArray(students) ? students : []), [students]);
   const [currentPage, setCurrentPage] = useState(1);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -63,6 +68,7 @@ export function StudentTable({
   const paginatedStudents = sortedStudents.slice(startIndex, endIndex);
 
   const toggleSort = (col: 'name' | 'studentId') => {
+    setCurrentPage(1);
     if (sortBy === col) {
       setSortDir((prev) => (prev === 'asc' ? 'desc' : 'asc'));
     } else {
@@ -71,8 +77,14 @@ export function StudentTable({
     }
   };
 
+  const validIdSet = useMemo(() => new Set(sortedStudents.map((s) => s.id)), [sortedStudents]);
+  const activeSelectedIds = useMemo(
+    () => selectedIds.filter((id) => validIdSet.has(id)),
+    [selectedIds, validIdSet],
+  );
+
   const toggleSelectAll = () => {
-    if (paginatedStudents.length > 0 && paginatedStudents.every((s) => selectedIds.includes(s.id))) {
+    if (paginatedStudents.length > 0 && paginatedStudents.every((s) => activeSelectedIds.includes(s.id))) {
       setSelectedIds([]);
     } else {
       setSelectedIds(paginatedStudents.map(s => getStudentValue(s, STUDENT_FIELD_KEYS.ID)));
@@ -80,36 +92,36 @@ export function StudentTable({
   };
 
   const toggleSelectRow = (id: string) => {
-    if (selectedIds.includes(id)) {
-      setSelectedIds(selectedIds.filter(i => i !== id));
+    if (activeSelectedIds.includes(id)) {
+      setSelectedIds(activeSelectedIds.filter(i => i !== id));
     } else {
-      setSelectedIds([...selectedIds, id]);
+      setSelectedIds([...activeSelectedIds, id]);
     }
   };
 
-  const selectedStudentObjs = sortedStudents.filter((s) => selectedIds.includes(s.id));
+  const selectedStudentObjs = sortedStudents.filter((s) => activeSelectedIds.includes(s.id));
 
   return (
     <Card className="border border-indigo-100/70 shadow-md bg-white rounded-2xl overflow-hidden">
       {/* Contextual Bulk Action Bar + Utility Toolbar */}
       <div className="px-4 py-2.5 bg-slate-50/70 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
-        {selectedIds.length > 0 ? (
+        {activeSelectedIds.length > 0 ? (
           <div className="flex flex-wrap items-center gap-2">
             <Badge className="bg-indigo-600 text-white text-xs px-2.5 py-1">
-              {selectedIds.length} Selected
+              {activeSelectedIds.length} Selected
             </Badge>
             {onBatchIdCards && (
               <Button
                 size="sm"
                 variant="outline"
-                onClick={() => onBatchIdCards(selectedIds)}
+                onClick={() => onBatchIdCards(activeSelectedIds)}
                 className="h-8 text-xs gap-1.5 rounded-xl border-indigo-200 text-indigo-700 hover:bg-indigo-50"
               >
                 <ShieldCheck className="h-3.5 w-3.5" /> Print Batch ID Cards
               </Button>
             )}
-            {onBulkStatusChange && (
-              <Select onValueChange={(v) => { void onBulkStatusChange(selectedIds, v as any); setSelectedIds([]); }}>
+            {onBulkStatusChange && canUpdateStudent && (
+              <Select onValueChange={(v) => { void onBulkStatusChange(activeSelectedIds, v as any); setSelectedIds([]); }}>
                 <SelectTrigger className="h-8 w-[150px] text-xs rounded-xl border-slate-200 bg-white">
                   <SelectValue placeholder="Bulk Set Status" />
                 </SelectTrigger>
@@ -146,7 +158,17 @@ export function StudentTable({
         )}
 
         <div className="flex items-center gap-2 ml-auto">
-          {onExportSelected && sortedStudents.length > 0 && selectedIds.length === 0 && (
+          {onOpenAutoRoll && canUpdateStudent && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={onOpenAutoRoll}
+              className="h-8 text-xs gap-1.5 rounded-xl border-indigo-200 text-indigo-700 hover:bg-indigo-50"
+            >
+              <ListOrdered className="h-3.5 w-3.5" /> Auto Roll Numbers
+            </Button>
+          )}
+          {onExportSelected && sortedStudents.length > 0 && activeSelectedIds.length === 0 && (
             <Button
               size="sm"
               variant="outline"
@@ -166,7 +188,7 @@ export function StudentTable({
               <TableRow className="border-b border-slate-200/80">
                 <TableHead className="w-12 pl-4">
                   <Checkbox
-                    checked={paginatedStudents.length > 0 && paginatedStudents.every((s) => selectedIds.includes(s.id))}
+                    checked={paginatedStudents.length > 0 && paginatedStudents.every((s) => activeSelectedIds.includes(s.id))}
                     onCheckedChange={toggleSelectAll}
                     aria-label="Select all"
                   />
@@ -288,24 +310,28 @@ export function StudentTable({
                           >
                             <Eye className="h-3.5 w-3.5" />
                           </Button>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            title="Edit Student"
-                            className="h-7 w-7 p-0 text-slate-500 hover:text-cyan-600 hover:bg-cyan-50 rounded-lg transition-colors"
-                            onClick={() => onEditStudent(student)}
-                          >
-                            <Edit className="h-3.5 w-3.5" />
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            title="Delete / Archive"
-                            className="h-7 w-7 p-0 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
-                            onClick={() => onDeleteStudent(student)}
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </Button>
+                          {canUpdateStudent && (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              title="Edit Student"
+                              className="h-7 w-7 p-0 text-slate-500 hover:text-cyan-600 hover:bg-cyan-50 rounded-lg transition-colors"
+                              onClick={() => onEditStudent(student)}
+                            >
+                              <Edit className="h-3.5 w-3.5" />
+                            </Button>
+                          )}
+                          {canDeleteStudent && (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              title="Delete / Archive"
+                              className="h-7 w-7 p-0 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
+                              onClick={() => onDeleteStudent(student)}
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </Button>
+                          )}
                         </div>
                       </TableCell>
                     </TableRow>
@@ -326,7 +352,7 @@ export function StudentTable({
               <PaginationContent>
                 <PaginationItem>
                   <PaginationPrevious
-                    onClick={() => setCurrentPage(prev => Math.max(1, prev - 1))}
+                    onClick={() => setCurrentPage(Math.max(1, safePage - 1))}
                     className={safePage === 1 ? "pointer-events-none opacity-50 text-xs" : "cursor-pointer text-xs"}
                   />
                 </PaginationItem>
@@ -343,7 +369,7 @@ export function StudentTable({
                 ))}
                 <PaginationItem>
                   <PaginationNext
-                    onClick={() => setCurrentPage(prev => Math.min(totalPages, prev + 1))}
+                    onClick={() => setCurrentPage(Math.min(totalPages, safePage + 1))}
                     className={safePage === totalPages ? "pointer-events-none opacity-50 text-xs" : "cursor-pointer text-xs"}
                   />
                 </PaginationItem>

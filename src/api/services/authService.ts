@@ -145,7 +145,7 @@ export const authService = {
    * Cached in localStorage for 24 hours to avoid redundant requests.
    * Target endpoint: GET /public/tenants (under baseUrl /api/v1)
    */
-  async getPublicTenants(forceRefresh = false): Promise<TenantSummary[]> {
+  async getPublicTenants(forceRefresh = false, signal?: AbortSignal): Promise<TenantSummary[]> {
     let staleItems: TenantSummary[] = [];
     if (typeof window !== 'undefined' && window.localStorage) {
       try {
@@ -166,7 +166,7 @@ export const authService = {
     }
 
     try {
-      const response = await httpClient.get<any>('/public/tenants');
+      const response = await httpClient.get<any>('/public/tenants', { signal });
       const raw = response.data;
       const items =
         raw?.data?.items ||
@@ -198,7 +198,9 @@ export const authService = {
       }
       return staleItems;
     } catch (err: any) {
-      console.warn('[authService.getPublicTenants] GET /public/tenants error:', err?.message);
+      if (!err?.isCancelled && err?.code !== 'ERR_CANCELED') {
+        console.warn('[authService.getPublicTenants] GET /public/tenants error:', err?.message);
+      }
       return staleItems;
     }
   },
@@ -436,10 +438,22 @@ export const authService = {
     return res.data?.data || res.data || { message: 'Password changed' };
   },
 
-  async logout(refreshToken?: string): Promise<void> {
+  async logout(refreshToken?: string, accessToken?: string): Promise<void> {
     const tokenToRevoke = refreshToken || getStoredRefreshToken() || undefined;
     try {
-      await httpClient.post('/auth/logout', tokenToRevoke ? { refreshToken: tokenToRevoke } : {});
+      await httpClient.post(
+        '/auth/logout',
+        tokenToRevoke ? { refreshToken: tokenToRevoke } : {},
+        accessToken
+          ? {
+              headers: {
+                Authorization: accessToken.startsWith('Bearer ')
+                  ? accessToken
+                  : `Bearer ${accessToken}`,
+              },
+            }
+          : undefined,
+      );
     } catch {
       // Best-effort revocation; client session still clears cleanly.
     }

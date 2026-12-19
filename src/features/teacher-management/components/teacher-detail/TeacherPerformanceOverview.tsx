@@ -31,9 +31,14 @@ export function TeacherPerformanceOverview({
 }: TeacherPerformanceOverviewProps) {
   const classesCount = Array.isArray(teacher?.classes) ? teacher.classes.length : 0;
   const subjectsCount = Array.isArray(teacher?.subjects) ? teacher.subjects.length : 0;
-  const attendancePct = attendanceSummary?.percent ?? 100;
   const presentDays = attendanceSummary?.present ?? 0;
   const absentDays = attendanceSummary?.absent ?? 0;
+  const leaveDays = attendanceSummary?.leave ?? 0;
+  const totalAttendanceMarked = presentDays + absentDays + leaveDays;
+  const attendanceLabel =
+    totalAttendanceMarked > 0
+      ? `${attendanceSummary?.percent ?? Math.round((presentDays / totalAttendanceMarked) * 100)}%`
+      : '—';
 
   const totalLeaveQuota = leaveBalance.reduce((s, item) => s + Number(item.total || 0), 0);
   const totalLeaveUsed = leaveBalance.reduce((s, item) => s + Number(item.used || 0), 0);
@@ -68,7 +73,7 @@ export function TeacherPerformanceOverview({
               <CheckCircle className="h-6 w-6 text-white" />
             </div>
             <div className="text-right">
-              <p className="text-3xl font-bold text-indigo-900">{attendancePct}%</p>
+              <p className="text-3xl font-bold text-indigo-900">{attendanceLabel}</p>
               <p className="text-sm text-indigo-700">Attendance Rate</p>
             </div>
           </div>
@@ -109,7 +114,9 @@ export function TeacherPerformanceOverview({
             </div>
             <div className="text-right">
               <p className="text-3xl font-bold text-amber-900">{subjectsCount}</p>
-              <p className="text-sm text-amber-700">Subjects / Roles</p>
+              <p className="text-sm text-amber-700">
+                {subjectsCount > 0 ? 'Teaching Subjects' : (teacher as any)?.designation || 'Non-Teaching Role'}
+              </p>
             </div>
           </div>
           <div className="flex items-center gap-1">

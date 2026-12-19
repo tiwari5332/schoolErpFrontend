@@ -43,7 +43,12 @@ export function TeacherDetailHeader({ teacher, onClose, onStatusUpdated }: Teach
           ? 'On Leave'
           : teacher?.status || 'Active';
   const expYears = (teacher as any)?.experienceYears ?? teacher?.experience;
-  const experience = expYears !== undefined && expYears !== null && expYears !== '' ? `${expYears} yrs exp` : 'N/A';
+  const experience =
+    expYears !== undefined && expYears !== null && expYears !== ''
+      ? String(expYears).toLowerCase().includes('yr')
+        ? String(expYears)
+        : `${expYears} yrs exp`
+      : 'N/A';
   const qualification = teacher?.qualification || 'N/A';
   const email = teacher?.email || 'N/A';
   const phone = teacher?.phone || (teacher as any)?.loginMsisdn || 'N/A';

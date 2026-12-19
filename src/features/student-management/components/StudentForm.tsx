@@ -36,7 +36,7 @@ import studentService from '@/api/services/studentService';
 interface StudentFormProps {
   student?: Student; // If provided, form is in edit mode
   onClose: () => void;
-  onSave: (studentData: Student) => void;
+  onSave: (studentData: Student) => Promise<any> | void;
 }
 
 const STEP_ITEMS: StepItem[] = [
@@ -71,6 +71,7 @@ export function StudentForm({ student, onClose, onSave }: StudentFormProps) {
   const [documents, setDocuments] = useState<Record<string, UploadedDocDraft>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [isGeneratingAdmNo, setIsGeneratingAdmNo] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const photoInputRef = useRef<HTMLInputElement | null>(null);
   const sigInputRef = useRef<HTMLInputElement | null>(null);
@@ -312,7 +313,7 @@ export function StudentForm({ student, onClose, onSave }: StudentFormProps) {
     }
   };
 
-  const handleSubmit = (e?: React.FormEvent) => {
+  const handleSubmit = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
 
     for (let i = 0; i < STEP_ITEMS.length; i++) {
@@ -329,11 +330,14 @@ export function StudentForm({ student, onClose, onSave }: StudentFormProps) {
       sizeBytes: d.sizeBytes,
     }));
 
+    // Strip stale API firstName/lastName/guardians so edited studentName and flat guardian fields take precedence cleanly.
+    const { firstName: _oldFirst, lastName: _oldLast, guardians: _oldGuardians, ...restStudent } = (student || {}) as any;
+
     const submittedStudent: Student = {
-      ...student,
+      ...restStudent,
       ...formData,
       ...buildStudentPayload({
-        ...student,
+        ...restStudent,
         ...formData,
         [STUDENT_FIELD_KEYS.ID]: isEditMode ? student!.id : `STU${Date.now()}`,
         [STUDENT_FIELD_KEYS.NAME]: formData.studentName || student?.name,
@@ -376,7 +380,12 @@ export function StudentForm({ student, onClose, onSave }: StudentFormProps) {
       autoAssignFees: !isEditMode && formData.autoAssignFees,
     } as Student;
 
-    onSave(submittedStudent);
+    try {
+      setIsSubmitting(true);
+      await onSave(submittedStudent);
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const languages = ['Hindi', 'English', 'Sanskrit', 'French', 'German', 'Spanish'];
@@ -1147,27 +1156,27 @@ export function StudentForm({ student, onClose, onSave }: StudentFormProps) {
                     </Select>
                   </div>
 
-                  {!isEditMode && (
-                    <div className="sm:col-span-2 p-3.5 rounded-xl bg-indigo-50/60 border border-indigo-100 space-y-2.5">
-                      <p className="text-xs font-bold text-indigo-800 flex items-center gap-1.5">
-                        <ShieldCheck className="h-4 w-4" /> Portal Login & Fee Automation
-                      </p>
-                      <div className="flex flex-wrap gap-4">
-                        <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
-                          <Checkbox checked={formData.createGuardianLogin} onCheckedChange={(c) => handleInputChange('createGuardianLogin', Boolean(c))} />
-                          Create Parent Portal Login (email credentials)
-                        </label>
-                        <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
-                          <Checkbox checked={formData.createStudentLogin} onCheckedChange={(c) => handleInputChange('createStudentLogin', Boolean(c))} />
-                          Create Student Login
-                        </label>
+                  <div className="sm:col-span-2 p-3.5 rounded-xl bg-indigo-50/60 border border-indigo-100 space-y-2.5">
+                    <p className="text-xs font-bold text-indigo-800 flex items-center gap-1.5">
+                      <ShieldCheck className="h-4 w-4" /> Portal Login & Fee Automation
+                    </p>
+                    <div className="flex flex-wrap gap-4">
+                      <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                        <Checkbox checked={formData.createGuardianLogin} onCheckedChange={(c) => handleInputChange('createGuardianLogin', Boolean(c))} />
+                        {isEditMode ? 'Provision / Resend Parent Portal Login' : 'Create Parent Portal Login (email credentials)'}
+                      </label>
+                      <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                        <Checkbox checked={formData.createStudentLogin} onCheckedChange={(c) => handleInputChange('createStudentLogin', Boolean(c))} />
+                        {isEditMode ? 'Provision / Update Student Login' : 'Create Student Login'}
+                      </label>
+                      {!isEditMode && (
                         <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
                           <Checkbox checked={formData.autoAssignFees} onCheckedChange={(c) => handleInputChange('autoAssignFees', Boolean(c))} />
                           Auto-Assign Class Fee Structure
                         </label>
-                      </div>
+                      )}
                     </div>
-                  )}
+                  </div>
 
                   {/* Previous School History */}
                   <div className="space-y-1.5 sm:col-span-2 lg:col-span-3 pt-4 border-t border-slate-100">
@@ -1288,10 +1297,11 @@ export function StudentForm({ student, onClose, onSave }: StudentFormProps) {
             ) : (
               <Button
                 type="submit"
+                disabled={isSubmitting}
                 className="h-10 px-6 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white font-medium rounded-xl shadow-md shadow-emerald-500/20 transition-all"
               >
                 {isEditMode ? <Save className="h-4 w-4 mr-2" /> : <UserPlus className="h-4 w-4 mr-2" />}
-                {isEditMode ? 'Save Changes' : 'Create Student'}
+                {isSubmitting ? 'Saving...' : isEditMode ? 'Save Changes' : 'Create Student'}
               </Button>
             )}
           </div>

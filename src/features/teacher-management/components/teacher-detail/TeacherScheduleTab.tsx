@@ -5,6 +5,7 @@ import { Clock, CalendarX, MapPin, BookOpen, Calendar, Loader2 } from "lucide-re
 import { Teacher } from '../../constants';
 import { ScheduleApi } from '../../../schedule-management/api/ScheduleApi';
 import type { ScheduleSession, TimeSlot, Subject, ClassSection } from '../../../schedule-management/Constants';
+import { usePermission } from '@/shared/hooks/usePermission';
 
 const WEEK_DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'] as const;
 
@@ -13,16 +14,18 @@ interface TeacherScheduleTabProps {
 }
 
 export function TeacherScheduleTab({ teacher }: TeacherScheduleTabProps) {
+  const { canAny } = usePermission();
+  const canViewSchedule = canAny(['timetable.view', 'academic.view']);
   const [loadedTeacherId, setLoadedTeacherId] = useState('');
   const [sessions, setSessions] = useState<ScheduleSession[]>([]);
   const [slots, setSlots] = useState<TimeSlot[]>([]);
   const [subjects, setSubjects] = useState<Subject[]>([]);
   const [classes, setClasses] = useState<ClassSection[]>([]);
 
-  const loading = Boolean(teacher?.id && loadedTeacherId !== teacher.id);
+  const loading = Boolean(canViewSchedule && teacher?.id && loadedTeacherId !== teacher.id);
 
   useEffect(() => {
-    if (!teacher?.id) return;
+    if (!teacher?.id || !canViewSchedule) return;
     let mounted = true;
     Promise.all([
       ScheduleApi.getSessionsByTeacher(teacher.id).catch(() => []),
@@ -43,7 +46,7 @@ export function TeacherScheduleTab({ teacher }: TeacherScheduleTabProps) {
     return () => {
       mounted = false;
     };
-  }, [teacher?.id]);
+  }, [teacher?.id, canViewSchedule]);
 
   const slotMap = new Map(slots.map((s) => [s.id, s]));
   const subjectMap = new Map(subjects.map((s) => [s.id, s]));
@@ -60,6 +63,16 @@ export function TeacherScheduleTab({ teacher }: TeacherScheduleTabProps) {
     const cls = classMap.get(sectionId);
     return cls ? `${cls.grade} - ${cls.section}` : sectionId;
   };
+
+  if (!canViewSchedule) {
+    return (
+      <Card className="border-0 shadow-xl glass-card">
+        <CardContent className="py-12 text-center text-xs text-slate-500">
+          Viewing teaching schedules requires timetable or academic view permission.
+        </CardContent>
+      </Card>
+    );
+  }
 
   if (loading) {
     return (

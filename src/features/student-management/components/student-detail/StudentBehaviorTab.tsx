@@ -7,6 +7,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Plus, Award, AlertOctagon, ThumbsUp, ThumbsDown, User, Calendar, Trash2, Loader2, X } from "lucide-react";
 import studentService from '@/api/services/studentService';
+import { usePermission } from '@/shared/hooks/usePermission';
 import { toast } from '@/components/ui/Toast';
 
 interface StudentIncident {
@@ -25,8 +26,15 @@ interface StudentBehaviorTabProps {
 }
 
 export function StudentBehaviorTab({ studentId }: StudentBehaviorTabProps) {
-  const [incidents, setIncidents] = useState<StudentIncident[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const { can } = usePermission();
+  const canEditStudent = can('students.update');
+  const [incidentState, setIncidentState] = useState<{ studentId: string; items: StudentIncident[] }>({
+    studentId: '',
+    items: [],
+  });
+  const [loadedStudentId, setLoadedStudentId] = useState('');
+  const incidents = incidentState.studentId === studentId ? incidentState.items : [];
+  const isLoading = Boolean(studentId && loadedStudentId !== studentId);
   const [isAdding, setIsAdding] = useState(false);
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
@@ -40,13 +48,13 @@ export function StudentBehaviorTab({ studentId }: StudentBehaviorTabProps) {
     studentService
       .getIncidents(studentId)
       .then((items) => {
-        if (!cancelled) setIncidents(Array.isArray(items) ? items : []);
+        if (!cancelled) setIncidentState({ studentId, items: Array.isArray(items) ? items : [] });
       })
       .catch(() => {
-        if (!cancelled) setIncidents([]);
+        if (!cancelled) setIncidentState({ studentId, items: [] });
       })
       .finally(() => {
-        if (!cancelled) setIsLoading(false);
+        if (!cancelled) setLoadedStudentId(studentId);
       });
     return () => {
       cancelled = true;
@@ -67,7 +75,10 @@ export function StudentBehaviorTab({ studentId }: StudentBehaviorTabProps) {
         type,
         points: Math.abs(Number(points) || 5),
       });
-      setIncidents((prev) => [created, ...prev]);
+      setIncidentState((prev) => ({
+        studentId,
+        items: [created, ...(prev.studentId === studentId ? prev.items : [])],
+      }));
       setTitle('');
       setDescription('');
       setIsAdding(false);
@@ -82,7 +93,10 @@ export function StudentBehaviorTab({ studentId }: StudentBehaviorTabProps) {
   const handleDelete = async (id: string) => {
     try {
       await studentService.deleteIncident(studentId, id);
-      setIncidents((prev) => prev.filter((i) => i.id !== id));
+      setIncidentState((prev) => ({
+        studentId,
+        items: (prev.studentId === studentId ? prev.items : []).filter((i) => i.id !== id),
+      }));
       toast.success('Incident removed.');
     } catch {
       toast.error('Failed to remove incident.');
@@ -100,16 +114,18 @@ export function StudentBehaviorTab({ studentId }: StudentBehaviorTabProps) {
           <h3 className="text-xl font-bold text-slate-800">Behavior & Discipline</h3>
           <p className="text-sm text-slate-500">Track student merits, demerits, and overall conduct</p>
         </div>
-        <Button
-          onClick={() => setIsAdding((v) => !v)}
-          className="gap-2 gradient-indigo text-white shadow-colored-indigo hover:scale-[1.02] transition-all"
-        >
-          {isAdding ? <X className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
-          {isAdding ? 'Cancel' : 'Log Incident'}
-        </Button>
+        {canEditStudent && (
+          <Button
+            onClick={() => setIsAdding((v) => !v)}
+            className="gap-2 gradient-indigo text-white shadow-colored-indigo hover:scale-[1.02] transition-all"
+          >
+            {isAdding ? <X className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
+            {isAdding ? 'Cancel' : 'Log Incident'}
+          </Button>
+        )}
       </div>
 
-      {isAdding && (
+      {canEditStudent && isAdding && (
         <Card className="border border-indigo-200 bg-indigo-50/40 shadow-sm">
           <CardContent className="p-4">
             <form onSubmit={handleLogIncident} className="grid grid-cols-1 md:grid-cols-4 gap-3 items-end">
@@ -255,14 +271,16 @@ export function StudentBehaviorTab({ studentId }: StudentBehaviorTabProps) {
                           >
                             {incident.points > 0 ? `+${incident.points}` : incident.points} pts
                           </Badge>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => handleDelete(incident.id)}
-                            className="h-7 w-7 p-0 text-slate-400 hover:text-rose-600"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </Button>
+                          {canEditStudent && (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => handleDelete(incident.id)}
+                              className="h-7 w-7 p-0 text-slate-400 hover:text-rose-600"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </Button>
+                          )}
                         </div>
                       </div>
                       <div className="flex items-center gap-4 text-xs text-slate-400 pt-1">

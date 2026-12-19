@@ -7,15 +7,14 @@ import {
   useDeleteStudent
 } from '../../../api/queries/useStudentsQuery';
 import { useUIFilters } from '../../../store';
+import { toast } from '@/components/ui/Toast';
 
 export function useStudentManagement() {
   const { searchQuery, setSearchQuery, selectedGrade, setSelectedGrade } = useUIFilters();
   const [activeTab, setActiveTab] = useState('student-list');
 
-  const { students, isLoading } = useStudentsList({
-    search: searchQuery,
-    grade: selectedGrade !== 'all' ? selectedGrade : undefined,
-  });
+  // Always fetch the full roster so Dashboard KPIs and Promotions never get skewed by persisted table filters.
+  const { students, isLoading } = useStudentsList({});
 
   const createStudentMutation = useCreateStudent();
   const updateStudentMutation = useUpdateStudent();
@@ -55,10 +54,12 @@ export function useStudentManagement() {
       const grade = student.grade || '';
 
       const query = (searchQuery || '').toLowerCase();
-      const matchesSearch = name.toLowerCase().includes(query) ||
+      const matchesSearch =
+        name.toLowerCase().includes(query) ||
         id.toLowerCase().includes(query) ||
+        String(student.admissionNo || '').toLowerCase().includes(query) ||
         email.toLowerCase().includes(query);
-      const matchesGrade = selectedGrade === 'all' || grade === selectedGrade;
+      const matchesGrade = selectedGrade === 'all' || grade === selectedGrade || student.classId === selectedGrade;
       return matchesSearch && matchesGrade;
     });
   }, [safeStudents, searchQuery, selectedGrade]);
@@ -83,14 +84,34 @@ export function useStudentManagement() {
     setIsFormOpen(true);
   };
 
-  const handleFormSave = (studentData: Student) => {
-    if (editCandidate) {
-      updateStudentMutation.mutate({ id: studentData.id, updates: studentData as any });
-    } else {
-      createStudentMutation.mutate(studentData as any);
+  const handleFormSave = async (studentData: Student) => {
+    try {
+      const saved = editCandidate
+        ? await updateStudentMutation.mutateAsync({ id: studentData.id, updates: studentData as any })
+        : await createStudentMutation.mutateAsync(studentData as any);
+
+      setIsFormOpen(false);
+      setEditCandidate(null);
+
+      const prov = saved?.portalProvisioning;
+      if (prov) {
+        if (prov.warnings?.length > 0) {
+          toast.warning(`Student saved with portal warning: ${prov.warnings.join('; ')}`);
+        } else if (prov.guardianEmailSent) {
+          toast.success('Student saved and parent portal credentials emailed.');
+        } else if (prov.guardianAccountCreated || prov.studentAccountCreated) {
+          toast.success('Student saved and portal account(s) provisioned.');
+        } else {
+          toast.success(editCandidate ? 'Student profile updated successfully.' : 'Student enrolled successfully.');
+        }
+      } else {
+        toast.success(editCandidate ? 'Student profile updated successfully.' : 'Student enrolled successfully.');
+      }
+      return saved;
+    } catch (err: any) {
+      toast.error(err?.response?.data?.error?.message || err?.message || 'Failed to save student record.');
+      return null;
     }
-    setIsFormOpen(false);
-    setEditCandidate(null);
   };
 
   const handleDeleteClick = (student: Student) => {
@@ -99,11 +120,19 @@ export function useStudentManagement() {
     setIsDeleteDialogOpen(true);
   };
 
-  const handleDeleteConfirm = () => {
-    if (deleteCandidate) {
-      deleteStudentMutation.mutate({ id: deleteCandidate.id, permanent: isDeletePermanently });
+  const handleDeleteConfirm = async () => {
+    if (!deleteCandidate) return;
+    try {
+      await deleteStudentMutation.mutateAsync({ id: deleteCandidate.id, permanent: isDeletePermanently });
+      toast.success(
+        isDeletePermanently
+          ? 'Student record permanently deleted.'
+          : 'Student archived (marked Inactive).',
+      );
       setIsDeleteDialogOpen(false);
       setDeleteCandidate(null);
+    } catch (err: any) {
+      toast.error(err?.response?.data?.error?.message || err?.message || 'Failed to remove student record.');
     }
   };
 

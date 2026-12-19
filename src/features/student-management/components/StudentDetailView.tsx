@@ -14,6 +14,7 @@ import { StudentBehaviorTab } from './student-detail/StudentBehaviorTab';
 import { StudentActivitiesTab } from './student-detail/StudentActivitiesTab';
 import { StudentDocumentsTab } from './student-detail/StudentDocumentsTab';
 import { StudentFeeStructureTab } from './student-detail/StudentFeeStructureTab';
+import { usePermission } from '@/shared/hooks/usePermission';
 import { toast } from '@/components/ui/Toast';
 
 interface StudentDetailViewProps {
@@ -22,6 +23,8 @@ interface StudentDetailViewProps {
 }
 
 export function StudentDetailView({ student, onClose }: StudentDetailViewProps) {
+  const { can } = usePermission();
+  const canApproveLeave = can('leave.approve');
   const [detailPayload, setDetailPayload] = useState<any>(null);
   const [detailStats, setDetailStats] = useState<{
     attendancePct: number;
@@ -35,11 +38,11 @@ export function StudentDetailView({ student, onClose }: StudentDetailViewProps) 
     avgPerformance: 0,
   });
 
-  const refreshDetail = React.useCallback(() => {
+  const refreshDetail = React.useCallback((isCancelled?: () => boolean) => {
     studentService
       .getStudentById(student.id)
       .then((res) => {
-        if (!res) return;
+        if (!res || isCancelled?.()) return;
         setDetailPayload(res);
         const att = Number(
           res.attendanceSummary?.percent ??
@@ -66,7 +69,11 @@ export function StudentDetailView({ student, onClose }: StudentDetailViewProps) 
   }, [student]);
 
   useEffect(() => {
-    refreshDetail();
+    let cancelled = false;
+    refreshDetail(() => cancelled);
+    return () => {
+      cancelled = true;
+    };
   }, [refreshDetail]);
 
   const handleLeaveDecision = async (leaveId: string, decision: 'APPROVED' | 'REJECTED') => {
@@ -89,7 +96,7 @@ export function StudentDetailView({ student, onClose }: StudentDetailViewProps) 
 
   return (
     <div className="space-y-6">
-      <StudentDetailHeader student={fullStudent} onClose={onClose} />
+      <StudentDetailHeader student={fullStudent} onClose={onClose} onStatusUpdated={() => refreshDetail()} />
 
       <StudentPerformanceOverview
         overallAttendance={detailStats.attendancePct}
@@ -131,7 +138,7 @@ export function StudentDetailView({ student, onClose }: StudentDetailViewProps) 
         </TabsList>
 
         <TabsContent value="attendance" className="space-y-6">
-          <StudentAttendanceTab studentId={student.id} />
+          <StudentAttendanceTab studentId={student.id} initialSummary={detailPayload ? detailPayload.attendanceSummary ?? null : undefined} />
 
           {/* Student Leave Requests Panel */}
           <Card className="border-0 shadow-xl glass-card">
@@ -151,7 +158,7 @@ export function StudentDetailView({ student, onClose }: StudentDetailViewProps) 
                     </div>
                     <div className="flex items-center gap-2">
                       <Badge variant="outline" className="text-xs">{lv.status}</Badge>
-                      {lv.status === 'PENDING' && (
+                      {canApproveLeave && lv.status === 'PENDING' && (
                         <>
                           <Button size="sm" onClick={() => handleLeaveDecision(lv.id, 'APPROVED')} className="h-7 px-2.5 text-xs bg-emerald-600 hover:bg-emerald-700 text-white gap-1">
                             <Check className="h-3 w-3" /> Approve
@@ -170,7 +177,10 @@ export function StudentDetailView({ student, onClose }: StudentDetailViewProps) 
         </TabsContent>
 
         <TabsContent value="academics" className="space-y-6">
-          <StudentAcademicsTab studentId={student.id} />
+          <StudentAcademicsTab
+            studentId={student.id}
+            initialResults={Array.isArray(detailPayload?.recentResults) ? detailPayload.recentResults : undefined}
+          />
         </TabsContent>
 
         <TabsContent value="fees" className="space-y-6">
@@ -249,7 +259,11 @@ export function StudentDetailView({ student, onClose }: StudentDetailViewProps) 
         </TabsContent>
 
         <TabsContent value="documents" className="space-y-6">
-          <StudentDocumentsTab studentId={student.id} />
+          <StudentDocumentsTab
+            studentId={student.id}
+            initialDocuments={Array.isArray(detailPayload?.documents) ? detailPayload.documents : undefined}
+            onDocumentsChanged={() => refreshDetail()}
+          />
         </TabsContent>
       </Tabs>
     </div>

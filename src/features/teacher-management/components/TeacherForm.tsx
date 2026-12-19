@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -62,7 +62,6 @@ export function TeacherForm({ teacher, onClose, onSave }: TeacherFormProps) {
   const isEditMode = !!teacher;
   const tAny: any = teacher || {};
   const { can } = usePermission();
-  const canListRoles = can('roles.manage');
   const canViewAcademic = can('academic.view');
   const canViewSalaryTemplates = can('payroll.view') || can('hr.settings.manage');
   const canViewLeaveTemplates = can('hr.settings.manage') || can('leave.approve') || can('staff.view');
@@ -173,28 +172,28 @@ export function TeacherForm({ teacher, onClose, onSave }: TeacherFormProps) {
       })
       .catch(() => {});
 
-    if (canListRoles) {
-      adminService
-        .getRoles()
-        .then((roles) => {
-          if (cancelled || !Array.isArray(roles) || roles.length === 0) return;
-          const staffAssignable = roles.filter(
-            (r) => !['PARENT', 'STUDENT'].includes(String(r.key || '').toUpperCase()),
-          );
-          const list = staffAssignable.length > 0 ? staffAssignable : roles;
-          setRoleOptions(list);
-          if (!tAny.roleId) {
-            const defaultTeacher =
-              list.find((r) => String(r.key).toUpperCase() === 'TEACHER') || list[0];
-            if (defaultTeacher?.id) {
-              setFormData((prev) =>
-                prev.roleId === 'rol_sys_teacher' ? { ...prev, roleId: defaultTeacher.id } : prev,
-              );
-            }
+    adminService
+      .getRoles()
+      .then((roles) => {
+        if (cancelled || !Array.isArray(roles) || roles.length === 0) return;
+        const staffAssignable = roles.filter(
+          (r) => !['PARENT', 'STUDENT'].includes(String(r.key || '').toUpperCase()),
+        );
+        const list = staffAssignable.length > 0 ? staffAssignable : roles;
+        setRoleOptions(list);
+        if (!tAny.roleId) {
+          const defaultTeacher =
+            list.find((r) => String(r.key).toUpperCase() === 'TEACHER') || list[0];
+          if (defaultTeacher?.id) {
+            setFormData((prev) =>
+              prev.roleId === 'rol_sys_teacher' ? { ...prev, roleId: defaultTeacher.id } : prev,
+            );
           }
-        })
-        .catch(() => {});
-    }
+        }
+      })
+      .catch(() => {
+        // Gracefully fall back to system roles when caller lacks roles.manage (e.g. 403).
+      });
 
     if (canViewAcademic) {
       Promise.all([
@@ -242,7 +241,22 @@ export function TeacherForm({ teacher, onClose, onSave }: TeacherFormProps) {
     return () => {
       cancelled = true;
     };
-  }, [canListRoles, canViewAcademic, canViewSalaryTemplates, canViewLeaveTemplates, tAny.roleId, tAny.leaveTemplateId, tAny.leaveTemplate]);
+  }, [canViewAcademic, canViewSalaryTemplates, canViewLeaveTemplates, tAny.roleId, tAny.leaveTemplateId, tAny.leaveTemplate]);
+
+  const effectiveRoleOptions = useMemo(() => {
+    const currentId = String(formData.roleId || '').trim();
+    if (!currentId || roleOptions.some((r) => r.id === currentId)) {
+      return roleOptions;
+    }
+    return [
+      {
+        id: currentId,
+        key: String(tAny.roleKey || currentId),
+        name: String(tAny.roleName || tAny.roleKey || currentId),
+      },
+      ...roleOptions,
+    ];
+  }, [roleOptions, formData.roleId, tAny.roleKey, tAny.roleName]);
 
   const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -416,8 +430,10 @@ export function TeacherForm({ teacher, onClose, onSave }: TeacherFormProps) {
       }
     }
 
-    const selectedRole = roleOptions.find((r) => r.id === formData.roleId);
+    const selectedRole = effectiveRoleOptions.find((r) => r.id === formData.roleId);
     const trimmedPin = formData.payrollPin.trim();
+    const initialStatus = tAny.status || 'Active';
+    const preserveRawStatus = isEditMode && formData.status === initialStatus && tAny.rawStatus;
 
     const updatedTeacher: any = {
       id: isEditMode ? tAny.id : undefined,
@@ -431,13 +447,19 @@ export function TeacherForm({ teacher, onClose, onSave }: TeacherFormProps) {
       address: formData.address.trim(),
       emergencyContact: formData.emergencyNumber.trim(),
       qualification: formData.qualification.trim(),
-      experienceYears: formData.experienceYears ? Number(formData.experienceYears) : undefined,
+      experienceYears:
+        formData.experienceYears !== ''
+          ? Number(formData.experienceYears)
+          : isEditMode
+            ? null
+            : undefined,
       subject: formData.designation,
       designation: formData.designation,
       department: formData.department,
       employeeType: formData.employeeType,
       joiningDate: formData.dateOfJoining,
       status: formData.status,
+      ...(preserveRawStatus ? { rawStatus: tAny.rawStatus } : {}),
       roleId: formData.roleId,
       roleKey: selectedRole?.key,
       roleName: selectedRole?.name,
@@ -456,15 +478,16 @@ export function TeacherForm({ teacher, onClose, onSave }: TeacherFormProps) {
       startTime: formData.startTime,
       endTime: formData.endTime,
       leaveTemplateId: formData.leaveTemplateId || null,
-      leaveTemplate: formData.leaveTemplate,
-      salaryTemplate: formData.salaryTemplate,
+      leaveTemplate: formData.leaveTemplateId ? (formData.leaveTemplate || null) : null,
+      salaryTemplate: formData.salaryTemplate || null,
       ...(trimmedPin ? { payrollPin: trimmedPin } : {}),
       ...(isEditMode && formData.clearPayrollPin ? { clearPayrollPin: true } : {}),
       esiNumber: formData.esiNumber.trim(),
       pfNumber: formData.pfNumber.trim(),
       uanNumber: formData.uanNumber.trim(),
-      photoUrl: profileImage,
-      avatar: profileImage,
+      photoUrl: profileImage || null,
+      avatar: profileImage || '',
+      signatureImage: signatureImage || null,
     };
 
     onSave(updatedTeacher);
@@ -480,7 +503,7 @@ export function TeacherForm({ teacher, onClose, onSave }: TeacherFormProps) {
   const designations = formData.designation && !designationOptions.includes(formData.designation)
     ? [formData.designation, ...designationOptions]
     : designationOptions;
-  const statuses = ['Active', 'Inactive', 'On Leave'];
+  const statuses = ['Active', 'On Leave', 'Inactive', 'Resigned', 'Terminated'];
 
   return (
     <div className="min-h-screen bg-slate-50/60 p-4 sm:p-6">
@@ -903,7 +926,7 @@ export function TeacherForm({ teacher, onClose, onSave }: TeacherFormProps) {
                       <SelectValue placeholder="Select portal role" />
                     </SelectTrigger>
                     <SelectContent>
-                      {roleOptions.map((r) => (
+                      {effectiveRoleOptions.map((r) => (
                         <SelectItem key={r.id} value={r.id}>
                           {r.name} ({r.key})
                         </SelectItem>

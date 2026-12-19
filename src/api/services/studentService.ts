@@ -12,6 +12,13 @@ export interface StudentMedicalProfile {
   emergencyContactPhone?: string;
 }
 
+export interface StudentPortalProvisioning {
+  guardianAccountCreated: boolean;
+  guardianEmailSent: boolean;
+  studentAccountCreated: boolean;
+  warnings: string[];
+}
+
 export interface StudentDTO {
   id: string;
   name: string;
@@ -28,6 +35,7 @@ export interface StudentDTO {
   sessionId?: string;
   batchCode?: string;
   email?: string;
+  guardianEmail?: string;
   altEmail?: string;
   phone?: string;
   smsContactNumber?: string;
@@ -58,6 +66,7 @@ export interface StudentDTO {
   extendedProfile?: Record<string, any>;
   medical?: StudentMedicalProfile;
   documents?: any[];
+  portalProvisioning?: StudentPortalProvisioning;
   [key: string]: any;
 }
 
@@ -85,7 +94,7 @@ function normalizeStatusToUi(status?: string): string {
   return 'Active';
 }
 
-function normalizeStudentFromApi(raw: any): StudentDTO {
+export function normalizeStudentFromApi(raw: any): StudentDTO {
   const fullName = raw.fullName || raw.name || [raw.firstName, raw.lastName].filter(Boolean).join(' ') || 'Student';
   const guardians = Array.isArray(raw.guardians) ? raw.guardians : [];
   const primaryGuardian = guardians.find((g: any) => g.isPrimary) || guardians[0];
@@ -113,7 +122,8 @@ function normalizeStudentFromApi(raw: any): StudentDTO {
     sectionId: raw.sectionId || '',
     sessionId: raw.sessionId || '',
     batchCode: raw.sessionId || raw.batchCode || '',
-    email: raw.email || primaryGuardian?.email || '',
+    email: raw.email || '',
+    guardianEmail: primaryGuardian?.email || '',
     altEmail: ext.altEmail || '',
     phone: ext.studentPhone || raw.phone || primaryGuardian?.phone || '',
     smsContactNumber: primaryGuardian?.phone || '',
@@ -164,6 +174,7 @@ function normalizeStudentFromApi(raw: any): StudentDTO {
     avatar: raw.photoUrl || raw.avatar || '',
     photoUrl: raw.photoUrl || raw.avatar || '',
     documents: Array.isArray(raw.documents) ? raw.documents : [],
+    ...(raw.portalProvisioning ? { portalProvisioning: raw.portalProvisioning } : {}),
   };
 }
 
@@ -175,9 +186,13 @@ function toIsoDate(val?: string, fallback = '2012-01-01'): string {
   return isNaN(d.getTime()) ? fallback : d.toISOString().split('T')[0];
 }
 
-function splitName(full?: string, first?: string, last?: string) {
-  if (first && last !== undefined) return { firstName: first.trim(), lastName: last.trim() };
-  const parts = String(full || 'Student User').trim().split(/\s+/);
+export function splitName(full?: string, first?: string, last?: string) {
+  const fullTrimmed = full ? String(full).trim() : '';
+  const combinedExisting = [first?.trim(), last?.trim()].filter(Boolean).join(' ');
+  if (first && last !== undefined && (!fullTrimmed || fullTrimmed === combinedExisting)) {
+    return { firstName: first.trim(), lastName: last.trim() };
+  }
+  const parts = (fullTrimmed || combinedExisting || 'Student User').split(/\s+/);
   const firstName = parts[0] || 'Student';
   const lastName = parts.slice(1).join(' ') || '-';
   return { firstName, lastName };
@@ -198,15 +213,17 @@ async function resolveClassAndSectionIds(
         sectionId: explicitSectionId || sectionName || 'sec_default',
       };
     }
-    const targetCls =
-      (explicitClassId && items.find((c: any) => c.id === explicitClassId)) ||
-      items.find(
-        (c: any) =>
-          c.id === gradeOrClass ||
-          c.name?.toLowerCase() === String(gradeOrClass || '').toLowerCase() ||
-          c.grade?.toLowerCase() === String(gradeOrClass || '').toLowerCase(),
-      ) ||
-      items[0];
+    const byGrade =
+      gradeOrClass && gradeOrClass !== 'Unassigned'
+        ? items.find(
+            (c: any) =>
+              c.id === gradeOrClass ||
+              c.name?.toLowerCase() === String(gradeOrClass).toLowerCase() ||
+              c.grade?.toLowerCase() === String(gradeOrClass).toLowerCase(),
+          )
+        : undefined;
+    const byExplicit = explicitClassId ? items.find((c: any) => c.id === explicitClassId) : undefined;
+    const targetCls = byGrade || byExplicit || items[0];
     const sections = Array.isArray(targetCls?.sections) ? targetCls.sections : [];
     const targetSec =
       (explicitSectionId && sections.find((s: any) => s.id === explicitSectionId)) ||
@@ -228,8 +245,16 @@ async function resolveClassAndSectionIds(
   }
 }
 
-function buildGuardiansArray(payload: Partial<StudentDTO>): any[] {
-  if (Array.isArray(payload.guardians) && payload.guardians.length > 0) {
+export function buildGuardiansArray(payload: Partial<StudentDTO>): any[] {
+  const hasFlatGuardianEdits =
+    payload.fatherName !== undefined ||
+    payload.motherName !== undefined ||
+    payload.guardian !== undefined ||
+    payload.guardianName !== undefined ||
+    payload.primaryGuardian !== undefined ||
+    payload.fatherPhone !== undefined ||
+    payload.motherPhone !== undefined;
+  if (!hasFlatGuardianEdits && Array.isArray(payload.guardians) && payload.guardians.length > 0) {
     return payload.guardians;
   }
   const guardians: any[] = [];
@@ -244,8 +269,8 @@ function buildGuardiansArray(payload: Partial<StudentDTO>): any[] {
     guardians.push({
       name: payload.fatherName.trim(),
       relation: 'FATHER',
-      phone: cleanPhone(payload.fatherPhone || payload.smsContactNumber || payload.phone),
-      email: cleanEmail(payload.fatherEmail || payload.email),
+      phone: cleanPhone(payload.fatherPhone || payload.smsContactNumber || payload.guardianPhone || payload.phone),
+      email: cleanEmail(payload.fatherEmail || payload.guardianEmail),
       occupation: payload.fatherOccupation || undefined,
       isPrimary: primaryChoice === 'FATHER',
       createLogin: Boolean(payload.createGuardianLogin && primaryChoice === 'FATHER'),
@@ -255,7 +280,7 @@ function buildGuardiansArray(payload: Partial<StudentDTO>): any[] {
     guardians.push({
       name: payload.motherName.trim(),
       relation: 'MOTHER',
-      phone: cleanPhone(payload.motherPhone || payload.smsContactNumber || payload.phone),
+      phone: cleanPhone(payload.motherPhone || payload.smsContactNumber || payload.guardianPhone || payload.phone),
       email: cleanEmail(payload.motherEmail),
       occupation: payload.motherOccupation || undefined,
       isPrimary: primaryChoice === 'MOTHER' || guardians.length === 0,
@@ -267,7 +292,7 @@ function buildGuardiansArray(payload: Partial<StudentDTO>): any[] {
       name: payload.guardian || payload.guardianName || 'Parent / Guardian',
       relation: 'GUARDIAN',
       phone: cleanPhone(payload.guardianPhone || payload.smsContactNumber || payload.phone),
-      email: cleanEmail(payload.email),
+      email: cleanEmail(payload.guardianEmail || payload.fatherEmail),
       isPrimary: true,
       createLogin: Boolean(payload.createGuardianLogin),
     });
@@ -339,7 +364,14 @@ export const studentService = {
         page: params.page || 1,
       };
       if (params.search || params.q) apiParams.q = params.search || params.q;
-      if (params.classId) apiParams.classId = params.classId;
+      if (params.classId) {
+        apiParams.classId = params.classId;
+      } else if (params.grade && params.grade !== 'all') {
+        const resolved = await resolveClassAndSectionIds(undefined, params.grade);
+        if (resolved.classId && resolved.classId !== 'cls_default') {
+          apiParams.classId = resolved.classId;
+        }
+      }
       if (params.sectionId) apiParams.sectionId = params.sectionId;
       if (params.sessionId && params.sessionId !== 'all') apiParams.sessionId = params.sessionId;
       if (params.status && params.status !== 'all') apiParams.status = String(params.status).toUpperCase();
@@ -347,7 +379,20 @@ export const studentService = {
 
       const response = await httpClient.get<any>('/api/students', { params: apiParams });
       const raw = response.data?.data?.items || response.data?.items || response.data?.data || response.data;
-      return Array.isArray(raw) ? raw.map(normalizeStudentFromApi) : [];
+      const items: any[] = Array.isArray(raw) ? [...raw] : [];
+      const meta = response.data?.data?.meta || response.data?.meta;
+      const totalPages = Number(meta?.totalPages || 1);
+
+      if (!params.page && totalPages > 1) {
+        const maxPages = Math.min(totalPages, 25);
+        for (let p = 2; p <= maxPages; p += 1) {
+          const nextRes = await httpClient.get<any>('/api/students', { params: { ...apiParams, page: p } });
+          const nextRaw = nextRes.data?.data?.items || nextRes.data?.items || nextRes.data?.data || [];
+          if (Array.isArray(nextRaw)) items.push(...nextRaw);
+        }
+      }
+
+      return items.map(normalizeStudentFromApi);
     } catch (e) {
       console.error('[studentService.getStudents] API request failed.', e);
       return [];
@@ -461,6 +506,12 @@ export const studentService = {
       photoUrl: payload.photoUrl ?? payload.avatar ?? undefined,
       guardians: buildGuardiansArray(payload),
       extendedProfile: buildExtendedProfile(payload),
+      initialDocuments:
+        Array.isArray(payload.initialDocuments) && payload.initialDocuments.length > 0
+          ? payload.initialDocuments
+          : undefined,
+      createStudentLogin: typeof payload.createStudentLogin === 'boolean' ? payload.createStudentLogin : undefined,
+      createGuardianLogin: typeof payload.createGuardianLogin === 'boolean' ? payload.createGuardianLogin : undefined,
     };
     if (gender) apiPayload.gender = gender;
     if (payload.dob || payload.dateOfBirth) apiPayload.dob = toIsoDate(payload.dob || payload.dateOfBirth);
@@ -528,7 +579,7 @@ export const studentService = {
     const res = await httpClient.get(`/api/students/${encodeURIComponent(studentId)}/documents/${encodeURIComponent(docId)}`, {
       responseType: 'blob',
     });
-    const contentType = res.headers?.['content-type'] || 'application/octet-stream';
+    const contentType = String(res.headers?.['content-type'] || 'application/octet-stream');
     const blob = new Blob([res.data], { type: contentType });
     const url = window.URL.createObjectURL(blob);
     const a = document.createElement('a');

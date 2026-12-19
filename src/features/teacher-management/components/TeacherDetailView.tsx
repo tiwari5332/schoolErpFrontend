@@ -16,6 +16,7 @@ import { TeacherActivitiesTab } from './teacher-detail/TeacherActivitiesTab';
 import { Teacher } from '../constants';
 import teacherService from '@/api/services/teacherService';
 import { ScheduleApi } from '../../schedule-management/api/ScheduleApi';
+import { usePermission } from '@/shared/hooks/usePermission';
 
 interface TeacherDetailViewProps {
   teacher: Teacher;
@@ -23,6 +24,8 @@ interface TeacherDetailViewProps {
 }
 
 export function TeacherDetailView({ teacher, onClose }: TeacherDetailViewProps) {
+  const { canAny } = usePermission();
+  const canViewSchedule = canAny(['timetable.view', 'academic.view']);
   const [hydratedDetail, setHydratedDetail] = useState<{ teacherId: string; staff: Teacher } | null>(null);
   const [attendanceSummary, setAttendanceSummary] = useState<AttendanceSummaryDTO | null>(null);
   const [leaveBalance, setLeaveBalance] = useState<LeaveBalanceItemDTO[]>([]);
@@ -37,13 +40,14 @@ export function TeacherDetailView({ teacher, onClose }: TeacherDetailViewProps) 
     if (!teacher?.id) return;
 
     let mounted = true;
+    const teacherId = teacher.id;
     Promise.all([
-      teacherService.getTeacherById(teacher.id).catch(() => null),
-      ScheduleApi.getSessionsByTeacher(teacher.id).catch(() => []),
+      teacherService.getTeacherById(teacherId).catch(() => null),
+      canViewSchedule ? ScheduleApi.getSessionsByTeacher(teacherId).catch(() => []) : Promise.resolve([]),
     ]).then(([detail, sessions]) => {
       if (!mounted) return;
       if (detail?.staff) {
-        setHydratedDetail({ teacherId: teacher.id, staff: detail.staff });
+        setHydratedDetail({ teacherId, staff: detail.staff });
         setAttendanceSummary(detail.attendanceSummary || null);
         setLeaveBalance(Array.isArray(detail.leaveBalance) ? detail.leaveBalance : []);
       }
@@ -53,7 +57,7 @@ export function TeacherDetailView({ teacher, onClose }: TeacherDetailViewProps) 
     return () => {
       mounted = false;
     };
-  }, [teacher]);
+  }, [teacher?.id, canViewSchedule]);
 
   return (
     <div className="space-y-6">

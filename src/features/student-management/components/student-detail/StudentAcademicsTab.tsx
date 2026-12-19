@@ -4,24 +4,50 @@ import { Badge } from "../../../../components/ui/badge";
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import studentService from '@/api/services/studentService';
 
-interface StudentAcademicsTabProps {
-  studentId?: string;
+interface StudentRecentResult {
+  examId: string;
+  examName: string;
+  percentage: number;
 }
 
-export function StudentAcademicsTab({ studentId }: StudentAcademicsTabProps) {
-  const [recentResults, setRecentResults] = useState<Array<{ examId: string; examName: string; percentage: number }>>([]);
+interface StudentAcademicsTabProps {
+  studentId?: string;
+  initialResults?: StudentRecentResult[];
+}
+
+export function StudentAcademicsTab({ studentId, initialResults }: StudentAcademicsTabProps) {
+  const [fetched, setFetched] = useState<{ studentId: string; items: StudentRecentResult[] }>({
+    studentId: '',
+    items: [],
+  });
 
   useEffect(() => {
-    if (!studentId) return;
+    if (!studentId || initialResults !== undefined) return;
+    let cancelled = false;
     studentService
       .getStudentById(studentId)
       .then((res) => {
-        if (Array.isArray(res?.recentResults)) {
-          setRecentResults(res.recentResults);
+        if (!cancelled) {
+          setFetched({
+            studentId,
+            items: Array.isArray(res?.recentResults) ? res.recentResults : [],
+          });
         }
       })
-      .catch(() => setRecentResults([]));
-  }, [studentId]);
+      .catch(() => {
+        if (!cancelled) setFetched({ studentId, items: [] });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [studentId, initialResults]);
+
+  const recentResults =
+    initialResults !== undefined
+      ? initialResults
+      : fetched.studentId === studentId
+      ? fetched.items
+      : [];
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">

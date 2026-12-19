@@ -17,13 +17,7 @@ export function useTeacherList() {
   const [selectedStatus, setSelectedStatus] = useState('all');
   const [activeTab, setActiveTab] = useState('employee-list');
 
-  const { teachers, isLoading } = useTeachersList(
-    {
-      search: searchQuery,
-      department: selectedDepartment !== 'all' ? selectedDepartment : undefined,
-    },
-    { enabled: canViewStaff },
-  );
+  const { teachers, isLoading } = useTeachersList({}, { enabled: canViewStaff });
 
   const createTeacherMutation = useCreateTeacher();
   const updateTeacherMutation = useUpdateTeacher();
@@ -56,24 +50,30 @@ export function useTeacherList() {
   }, [teachers]);
 
   const filteredTeachers = useMemo(() => {
+    const query = (searchQuery || '').trim().toLowerCase();
     return safeTeachers.filter(teacher => {
       if (!teacher) return false;
       const name = teacher.name || '';
       const id = teacher.id || '';
+      const empCode = String((teacher as any).employeeCode || '');
       const email = teacher.email || '';
       const department = teacher.department || '';
 
-      const query = (searchQuery || '').toLowerCase();
-      const matchesSearch = name.toLowerCase().includes(query) ||
+      const matchesSearch =
+        !query ||
+        name.toLowerCase().includes(query) ||
         id.toLowerCase().includes(query) ||
+        empCode.toLowerCase().includes(query) ||
         email.toLowerCase().includes(query);
       const matchesDepartment = selectedDepartment === 'all' || department === selectedDepartment;
       const statusNorm = String(teacher.status || 'Active').toLowerCase();
+      const rawStatusNorm = String((teacher as any).rawStatus || '').toUpperCase();
       const matchesStatus =
         selectedStatus === 'all' ||
         (selectedStatus === 'active' && statusNorm === 'active') ||
-        (selectedStatus === 'leave' && statusNorm.includes('leave')) ||
-        (selectedStatus === 'inactive' && statusNorm === 'inactive');
+        (selectedStatus === 'leave' && (statusNorm.includes('leave') || rawStatusNorm === 'ON_LEAVE')) ||
+        (selectedStatus === 'inactive' &&
+          (statusNorm === 'inactive' || rawStatusNorm === 'RESIGNED' || rawStatusNorm === 'TERMINATED'));
       return matchesSearch && matchesDepartment && matchesStatus;
     });
   }, [safeTeachers, searchQuery, selectedDepartment, selectedStatus]);
@@ -109,8 +109,8 @@ export function useTeacherList() {
       }
       setIsFormOpen(false);
       setEditCandidate(null);
-    } catch (err: any) {
-      toast.error(err?.response?.data?.error?.message || err?.message || 'Failed to save staff profile.');
+    } catch {
+      // Error toast is emitted by mutation onError; keep form open so input is preserved.
     }
   };
 
@@ -119,11 +119,15 @@ export function useTeacherList() {
     setIsDeleteDialogOpen(true);
   };
 
-  const handleDeleteConfirm = () => {
-    if (deleteCandidate) {
-      deleteTeacherMutation.mutate(deleteCandidate.id);
+  const handleDeleteConfirm = async () => {
+    if (!deleteCandidate) return;
+    try {
+      await deleteTeacherMutation.mutateAsync(deleteCandidate.id);
+      toast.success(`Removed ${deleteCandidate.name} successfully.`);
       setIsDeleteDialogOpen(false);
       setDeleteCandidate(null);
+    } catch {
+      // Error toast is emitted by mutation onError; keep dialog open on failure.
     }
   };
 

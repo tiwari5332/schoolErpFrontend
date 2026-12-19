@@ -1,6 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { queryKeys, getCacheScopeKey } from '../queryKeys';
 import { CACHE_TTL } from '../queryClient';
+import { syncAfterMutation } from '../crossModuleSync';
 import { studentService, StudentDTO, StudentFilterParams } from '../services/studentService';
 import { useStudentStore } from '@/store';
 
@@ -35,15 +36,14 @@ export function useStudentsList(filters: StudentFilterParams = {}) {
  * Custom Hook: Fetch single student by ID
  */
 export function useStudentDetail(id: string) {
-  const cached = id ? useStudentStore.getState().detailsById[id] : undefined;
   const query = useQuery({
     queryKey: queryKeys.students.detail(id),
     staleTime: CACHE_TTL.LIST_DATA,
-    initialData: cached,
     queryFn: async () => {
       const detail = await studentService.getStudentById(id);
-      if (detail) {
-        useStudentStore.getState().setDetail(detail, getCacheScopeKey());
+      const studentRecord = (detail as any)?.student || detail;
+      if (studentRecord?.id) {
+        useStudentStore.getState().setDetail(studentRecord, getCacheScopeKey());
       }
       return detail;
     },
@@ -77,6 +77,7 @@ export function useCreateStudent() {
       } else {
         queryClient.invalidateQueries({ queryKey: queryKeys.students.lists() });
       }
+      syncAfterMutation('STUDENT');
     },
   });
 }
@@ -93,17 +94,30 @@ export function useUpdateStudent() {
     onMutate: async ({ id, updates }) => {
       // Cancel ongoing queries to avoid overwriting optimistic update
       await queryClient.cancelQueries({ queryKey: queryKeys.students.detail(id) });
-      const previousStudent = queryClient.getQueryData<StudentDTO>(queryKeys.students.detail(id));
+      const previousStudent = queryClient.getQueryData<any>(queryKeys.students.detail(id));
 
-      // Optimistically update cache
+      // Optimistically update cache without flattening detail bundle structure
       if (previousStudent) {
-        queryClient.setQueryData<StudentDTO>(queryKeys.students.detail(id), {
-          ...previousStudent,
-          ...updates,
-        });
+        if (previousStudent.student && typeof previousStudent.student === 'object') {
+          queryClient.setQueryData(queryKeys.students.detail(id), {
+            ...previousStudent,
+            student: { ...previousStudent.student, ...updates },
+          });
+        } else {
+          queryClient.setQueryData<StudentDTO>(queryKeys.students.detail(id), {
+            ...previousStudent,
+            ...updates,
+          });
+        }
       }
 
       return { previousStudent };
+    },
+    onSuccess: (updated) => {
+      if (updated?.id) {
+        useStudentStore.getState().upsertEntity(updated);
+      }
+      syncAfterMutation('STUDENT');
     },
     onError: (_err, { id }, context) => {
       // Rollback on error
@@ -131,12 +145,29 @@ export function useDeleteStudent() {
         : studentService.deleteStudent(arg.id, arg.permanent ?? true),
     onSuccess: (_res, arg) => {
       const deletedId = typeof arg === 'string' ? arg : arg.id;
-      useStudentStore.getState().removeEntity(deletedId);
-      queryClient.removeQueries({ queryKey: queryKeys.students.detail(deletedId) });
-      queryClient.setQueriesData<StudentDTO[]>(
-        { queryKey: queryKeys.students.lists() },
-        (old) => (Array.isArray(old) ? old.filter((s) => s.id !== deletedId) : old),
-      );
+      const permanent = typeof arg === 'string' ? true : (arg.permanent ?? true);
+      if (permanent) {
+        useStudentStore.getState().removeEntity(deletedId);
+        queryClient.removeQueries({ queryKey: queryKeys.students.detail(deletedId) });
+        queryClient.setQueriesData<StudentDTO[]>(
+          { queryKey: queryKeys.students.lists() },
+          (old) => (Array.isArray(old) ? old.filter((s) => s.id !== deletedId) : old),
+        );
+      } else {
+        const existing = useStudentStore.getState().getById(deletedId);
+        if (existing) {
+          useStudentStore.getState().upsertEntity({ ...existing, status: 'Inactive' });
+        }
+        queryClient.setQueriesData<StudentDTO[]>(
+          { queryKey: queryKeys.students.lists() },
+          (old) =>
+            Array.isArray(old)
+              ? old.map((s) => (s.id === deletedId ? { ...s, status: 'Inactive' } : s))
+              : old,
+        );
+        queryClient.invalidateQueries({ queryKey: queryKeys.students.detail(deletedId) });
+      }
+      syncAfterMutation('STUDENT');
     },
   });
 }
@@ -154,6 +185,7 @@ export function useUpdateStudentStatus() {
     onSuccess: (_data, vars) => {
       queryClient.invalidateQueries({ queryKey: queryKeys.students.detail(vars.id) });
       queryClient.invalidateQueries({ queryKey: queryKeys.students.lists() });
+      syncAfterMutation('STUDENT');
     },
   });
 }
@@ -183,6 +215,7 @@ export function useBulkUpdateStudentStatus() {
           useStudentStore.getState().upsertEntity({ ...existing, status: formattedStatus });
         }
       });
+      syncAfterMutation('STUDENT');
     },
   });
 }
@@ -200,6 +233,7 @@ export function useAutoAssignRollNumbers() {
     }) => studentService.autoAssignRollNumbers(payload),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.students.lists() });
+      syncAfterMutation('STUDENT');
     },
   });
 }

@@ -25,6 +25,9 @@ interface StudentAcademicRecordsProps {
 }
 
 interface StudentExamSummary {
+  studentId?: string;
+  admissionNo?: string;
+  studentName?: string;
   totalMarks: number;
   maxMarks: number;
   percentage: number;
@@ -37,31 +40,56 @@ export function StudentAcademicRecords({ students = [] }: StudentAcademicRecords
   const [selectedStudent, setSelectedStudent] = useState<Student | null>(null);
   const [selectedGrades, setSelectedGrades] = useState<any>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [examRowsByName, setExamRowsByName] = useState<Map<string, StudentExamSummary>>(new Map());
+  const [examIndex, setExamIndex] = useState<{
+    byId: Map<string, StudentExamSummary>;
+    byAdm: Map<string, StudentExamSummary>;
+    byName: Map<string, StudentExamSummary>;
+  }>({
+    byId: new Map(),
+    byAdm: new Map(),
+    byName: new Map(),
+  });
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [emailingId, setEmailingId] = useState<string | null>(null);
 
   useEffect(() => {
+    let cancelled = false;
     httpClient
-      .post<any>('/api/reports/exam_results/data', { pageSize: 200 })
+      .post<any>('/api/reports/exam_results/data', { pageSize: 500 })
       .then((res) => {
+        if (cancelled) return;
         const rows = res.data?.data?.rows || res.data?.rows || [];
-        const map = new Map<string, StudentExamSummary>();
+        const byId = new Map<string, StudentExamSummary>();
+        const byAdm = new Map<string, StudentExamSummary>();
+        const byName = new Map<string, StudentExamSummary>();
         for (const r of rows) {
-          const key = String(r.studentName || '').trim().toLowerCase();
-          if (!key) continue;
           const pctNum = parseFloat(String(r.percentage || '0').replace('%', '')) || 0;
-          map.set(key, {
+          const entry: StudentExamSummary = {
+            studentId: r.studentId ? String(r.studentId) : undefined,
+            admissionNo: r.admissionNo ? String(r.admissionNo) : undefined,
+            studentName: r.studentName ? String(r.studentName) : undefined,
             totalMarks: Number(r.totalMarks || 0),
             maxMarks: Number(r.maxMarks || 0),
             percentage: pctNum,
             grade: r.grade || '—',
             status: r.status || 'EVALUATED',
-          });
+          };
+          if (entry.studentId && !byId.has(entry.studentId)) byId.set(entry.studentId, entry);
+          if (entry.admissionNo) {
+            const admKey = entry.admissionNo.trim().toLowerCase();
+            if (admKey && !byAdm.has(admKey)) byAdm.set(admKey, entry);
+          }
+          if (entry.studentName) {
+            const nameKey = entry.studentName.trim().toLowerCase();
+            if (nameKey && !byName.has(nameKey)) byName.set(nameKey, entry);
+          }
         }
-        setExamRowsByName(map);
+        setExamIndex({ byId, byAdm, byName });
       })
       .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
   }, [students]);
 
   const safeStudents = Array.isArray(students) ? students : [];
@@ -79,7 +107,8 @@ export function StudentAcademicRecords({ students = [] }: StudentAcademicRecords
   const itemsPerPage = 5;
 
   const totalPages = Math.max(1, Math.ceil(filteredStudents.length / itemsPerPage));
-  const startIndex = (currentPage - 1) * itemsPerPage;
+  const safePage = Math.min(currentPage, totalPages);
+  const startIndex = (safePage - 1) * itemsPerPage;
   const endIndex = Math.min(startIndex + itemsPerPage, filteredStudents.length);
   const paginatedStudents = filteredStudents.slice(startIndex, endIndex);
 
@@ -161,7 +190,12 @@ export function StudentAcademicRecords({ students = [] }: StudentAcademicRecords
             </TableHeader>
             <TableBody>
               {paginatedStudents.map((student) => {
-                const summary = examRowsByName.get((student.name || '').trim().toLowerCase());
+                const admKey = String((student as any).admissionNo || '').trim().toLowerCase();
+                const nameKey = (student.name || '').trim().toLowerCase();
+                const summary =
+                  examIndex.byId.get(student.id) ||
+                  (admKey ? examIndex.byAdm.get(admKey) : undefined) ||
+                  examIndex.byName.get(nameKey);
                 const gradeLetter = summary?.grade || '—';
 
                 return (
@@ -267,15 +301,15 @@ export function StudentAcademicRecords({ students = [] }: StudentAcademicRecords
               <PaginationContent>
                 <PaginationItem>
                   <PaginationPrevious
-                    onClick={() => setCurrentPage((prev) => Math.max(1, prev - 1))}
-                    className={currentPage === 1 ? "pointer-events-none opacity-50" : "cursor-pointer"}
+                    onClick={() => setCurrentPage(Math.max(1, safePage - 1))}
+                    className={safePage === 1 ? "pointer-events-none opacity-50" : "cursor-pointer"}
                   />
                 </PaginationItem>
                 {Array.from({ length: totalPages }).map((_, idx) => (
                   <PaginationItem key={idx}>
                     <PaginationLink
                       onClick={() => setCurrentPage(idx + 1)}
-                      isActive={currentPage === idx + 1}
+                      isActive={safePage === idx + 1}
                       className="cursor-pointer"
                     >
                       {idx + 1}
@@ -284,8 +318,8 @@ export function StudentAcademicRecords({ students = [] }: StudentAcademicRecords
                 ))}
                 <PaginationItem>
                   <PaginationNext
-                    onClick={() => setCurrentPage((prev) => Math.min(totalPages, prev + 1))}
-                    className={currentPage === totalPages ? "pointer-events-none opacity-50" : "cursor-pointer"}
+                    onClick={() => setCurrentPage(Math.min(totalPages, safePage + 1))}
+                    className={safePage === totalPages ? "pointer-events-none opacity-50" : "cursor-pointer"}
                   />
                 </PaginationItem>
               </PaginationContent>

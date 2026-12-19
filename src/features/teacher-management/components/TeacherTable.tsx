@@ -40,7 +40,8 @@ export function TeacherTable({ teachers = [], onViewTeacher, onEditTeacher, onDe
   const itemsPerPage = 8;
 
   const totalPages = Math.max(1, Math.ceil(safeTeachers.length / itemsPerPage));
-  const startIndex = (currentPage - 1) * itemsPerPage;
+  const safePage = Math.max(1, Math.min(currentPage, totalPages));
+  const startIndex = (safePage - 1) * itemsPerPage;
   const endIndex = Math.min(startIndex + itemsPerPage, safeTeachers.length);
   const paginatedTeachers = safeTeachers.slice(startIndex, endIndex);
 
@@ -121,7 +122,11 @@ export function TeacherTable({ teachers = [], onViewTeacher, onEditTeacher, onDe
                                 +{subs.length - 2}
                               </Badge>
                             )}
-                            {subs.length === 0 && <span className="text-[11px] text-slate-400">—</span>}
+                            {subs.length === 0 && (
+                              <span className="text-[11px] text-slate-400">
+                                {(teacher as any).designation || '—'}
+                              </span>
+                            )}
                           </div>
                         );
                       })()}
@@ -262,15 +267,15 @@ export function TeacherTable({ teachers = [], onViewTeacher, onEditTeacher, onDe
               <PaginationContent>
                 <PaginationItem>
                   <PaginationPrevious 
-                    onClick={() => setCurrentPage(prev => Math.max(1, prev - 1))}
-                    className={currentPage === 1 ? "pointer-events-none opacity-50 text-xs" : "cursor-pointer text-xs"}
+                    onClick={() => setCurrentPage(prev => Math.max(1, Math.min(prev, totalPages) - 1))}
+                    className={safePage === 1 ? "pointer-events-none opacity-50 text-xs" : "cursor-pointer text-xs"}
                   />
                 </PaginationItem>
                 {Array.from({ length: totalPages }).map((_, idx) => (
                   <PaginationItem key={idx}>
                     <PaginationLink 
                       onClick={() => setCurrentPage(idx + 1)}
-                      isActive={currentPage === idx + 1}
+                      isActive={safePage === idx + 1}
                       className="cursor-pointer text-xs h-8 w-8 rounded-lg"
                     >
                       {idx + 1}
@@ -279,8 +284,8 @@ export function TeacherTable({ teachers = [], onViewTeacher, onEditTeacher, onDe
                 ))}
                 <PaginationItem>
                   <PaginationNext 
-                    onClick={() => setCurrentPage(prev => Math.min(totalPages, prev + 1))}
-                    className={currentPage === totalPages ? "pointer-events-none opacity-50 text-xs" : "cursor-pointer text-xs"}
+                    onClick={() => setCurrentPage(prev => Math.min(totalPages, Math.max(1, prev) + 1))}
+                    className={safePage === totalPages ? "pointer-events-none opacity-50 text-xs" : "cursor-pointer text-xs"}
                   />
                 </PaginationItem>
               </PaginationContent>
